@@ -1,0 +1,123 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { detectAi } from "../src/ai-detect.js";
+import { computeSignals } from "../src/signals.js";
+import { heuristicScore } from "../src/heuristic.js";
+import { decide, reviewState, DEFAULT_THRESHOLDS } from "../src/gate.js";
+import { ciState } from "../src/github.js";
+import { scorePullRequests } from "../src/scan.js";
+import { buildDiff } from "../src/claude-scorer.js";
+import { loadConfig } from "../src/config.js";
+
+const config = loadConfig();
+const fixtures = JSON.parse(readFileSync(new URL("./fixtures/demo-prs.json", import.meta.url)));
+const byTitle = t => fixtures.find(p => p.title.startsWith(t));
+
+test("detects AI authorship from author, body, commits, branch and label", () => {
+  const src = t => detectAi(byTitle(t), config.detect).evidence.map(e => e.source);
+  assert.deepEqual(src("Fix: Keep the cart"), ["author"]);
+  assert.ok(src("Workaround: Re-link").includes("body"));
+  assert.ok(src("Workaround: Re-link").includes("branch"));
+  assert.deepEqual(src("Fix the radius search"), ["commits"]);
+  assert.deepEqual(src("Refresh the session token"), ["label"]);
+});
+
+test("does not flag dependency bots or hand-written PRs as AI", () => {
+  assert.equal(detectAi(byTitle("Upgrade rails"), config.detect).isAi, false);
+  assert.equal(detectAi(byTitle("Tidy the header"), config.detect).isAi, false);
+});
+
+test("signals: one-off writer, destructive schema, secret, docs only", () => {
+  const sig = t => computeSignals(byTitle(t)).signals;
+  assert.ok(sig("Workaround: Re-link").includes("one_off_task"));
+  assert.ok(sig("Workaround: Re-link").includes("prod_write"));
+  assert.ok(sig("Remove the legacy").includes("destructive_sql"));
+  assert.ok(sig("Add the analytics").includes("possible_secret"));
+  assert.deepEqual(sig("Fix typos"), ["docs_only"]);
+  assert.ok(!sig("Add route test").includes("no_tests"));
+});
+
+test("signal evidence never echoes the secret itself", () => {
+  const { evidence } = computeSignals(byTitle("Add the analytics"));
+  assert.ok(!JSON.stringify(evidence).includes("sk-live"));
+});
+
+test("review state takes each reviewer's latest verdict", () => {
+  assert.equal(reviewState([{ user: "a", state: "CHANGES_REQUESTED" }, { user: "a", state: "APPROVED" }]).state, "APPROVED");
+  assert.equal(reviewState([{ user: "a", state: "APPROVED" }, { user: "b", state: "CHANGES_REQUESTED" }]).state, "CHANGES_REQUESTED");
+  assert.equal(reviewState([{ user: "a", state: "COMMENTED" }]).state, "REVIEW_REQUIRED");
+});
+
+test("CI state from check runs and statuses", () => {
+  assert.equal(ciState([], []).state, "NONE");
+  assert.equal(ciState([{ name: "t", status: "completed", conclusion: "success" }], []).state, "PASS");
+  assert.equal(ciState([{ name: "t", status: "in_progress" }], []).state, "PENDING");
+  assert.equal(ciState([{ name: "t", status: "completed", conclusion: "success" }], [{ context: "x", state: "failure" }]).state, "FAIL");
+});
+
+test("every demo PR lands in the expected lane", async () => {
+  const prs = await scorePullRequests(fixtures, config);
+  const lane = t => decide(prs.find(p => p.title.startsWith(t)), DEFAULT_THRESHOLDS).lane;
+  assert.equal(prs.length, 12);
+  assert.equal(lane("Fix: Keep the cart"), "safe");
+  assert.equal(lane("Add route test"), "safe");
+  assert.equal(lane("Fix typos"), "safe");
+  assert.equal(lane("Workaround: Re-link"), "destructive");
+  assert.equal(lane("Remove the legacy"), "destructive");
+  assert.equal(lane("Charge the card fee"), "needs_human");
+  assert.equal(lane("Refresh the session token"), "senior");
+  assert.equal(lane("Show a readable error"), "blocked");
+  assert.equal(lane("Bump the build image"), "blocked");
+  assert.equal(lane("Fix the radius search"), "blocked");
+  assert.equal(lane("Add the analytics"), "blocked");
+  assert.equal(lane("Rewrite the checkout"), "blocked");
+});
+
+test("code backstop catches a one-off writer under the destructive cut", async () => {
+  const [pr] = await scorePullRequests([byTitle("Workaround: Re-link")], config);
+  const t = { ...DEFAULT_THRESHOLDS, destructive: 0.95 };
+  assert.equal(decide(pr, t).lane, "destructive");
+  assert.notEqual(decide(pr, { ...t, backstop: false }).lane, "destructive");
+});
+
+test("a failing LLM scorer falls back to the heuristic", async () => {
+  const [pr] = await scorePullRequests([byTitle("Fix: Keep the cart")], config, { llmScorer: async () => { throw new Error("boom"); } });
+  assert.equal(pr.scores.source, "heuristic");
+  assert.equal(pr.llm_error, "boom");
+});
+
+test("LLM diff budget keeps every file name and flags truncation", () => {
+  const pr = byTitle("Rewrite the checkout");
+  const { diff, truncated } = buildDiff(pr, 60);
+  assert.equal(truncated, true);
+  pr.files.forEach(f => assert.ok(diff.includes(f.filename)));
+  assert.equal(heuristicScore(pr, computeSignals(pr)).source, "heuristic");
+});
+
+test("Claude scorer averages rotated runs and sends the PR as data", async () => {
+  const { createClaudeScorer } = await import("../src/claude-scorer.js");
+  const sent = [];
+  const answers = [
+    { destructive: { p_yes: 0.2, why: "a" }, needs_human: { p_yes: 0.6, why: "b" }, risk: { p_low: 0, p_medium: 1, p_high: 0, why: "c" } },
+    { destructive: { p_yes: 0.4, why: "a" }, needs_human: { p_yes: 0.8, why: "b" }, risk: { p_low: 0, p_medium: 0, p_high: 1, why: "c" } },
+  ];
+  const client = { beta: { messages: { create: async req => { sent.push(req); return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answers[sent.length - 1]) }] }; } } } };
+  const score = await createClaudeScorer({ model: "claude-opus-5-5", effort: "low", runs: 2, maxDiffChars: 60000 }, client);
+  const pr = byTitle("Charge the card fee");
+  const out = await score(pr, computeSignals(pr));
+  assert.equal(out.destructive.p, 0.3);
+  assert.equal(out.needs_human.p, 0.7);
+  assert.equal(out.risk.score, 1.5);
+  assert.equal(out.risk.level, "high");
+  assert.equal(sent[0].output_config.format.type, "json_schema");
+  assert.ok(sent[0].messages[0].content.includes("invoice_builder.rb"));
+  assert.notEqual(sent[0].messages[0].content, sent[1].messages[0].content);
+});
+
+test("Claude scorer surfaces a refusal as an error", async () => {
+  const { createClaudeScorer } = await import("../src/claude-scorer.js");
+  const client = { beta: { messages: { create: async () => ({ stop_reason: "refusal", stop_details: { category: "cyber" }, content: [] }) } } };
+  const score = await createClaudeScorer({ model: "claude-opus-5-5", effort: "low", runs: 1, maxDiffChars: 1000 }, client);
+  await assert.rejects(score(byTitle("Fix typos"), { signals: [] }), /declined \(cyber\)/);
+});
