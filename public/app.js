@@ -117,7 +117,14 @@ async function startScan() {
 }
 
 let polling = false, seenFinish = null;
-async function poll() {
+function refreshResults() {
+  if (!document.getElementById("dyn")) return render();
+  redrawBody();
+  const el = document.getElementById("scanstat");
+  if (el) el.innerHTML = scanText();
+}
+
+async function poll(background = false) {
   if (polling) return;
   polling = true;
   while (true) {
@@ -129,15 +136,15 @@ async function poll() {
   }
   polling = false; seenFinish = STATUS.finished_at;
   if (STATUS.phase === "done") { DATA = await api("/api/gate"); if (DATA) state.t ||= loadThresholds(DATA.thresholds); }
-  render();
+  if (background) refreshResults(); else render();
 }
 
 setInterval(async () => {
   if (polling || !SETTINGS || !SETTINGS.autoScanMinutes) return;
   try {
     STATUS = await api("/api/status");
-    if (STATUS.running) poll();
-    else if (STATUS.phase === "done" && STATUS.finished_at && STATUS.finished_at !== seenFinish) { seenFinish = STATUS.finished_at; DATA = await api("/api/gate"); render(); }
+    if (STATUS.running) poll(true);
+    else if (STATUS.phase === "done" && STATUS.finished_at && STATUS.finished_at !== seenFinish) { seenFinish = STATUS.finished_at; DATA = await api("/api/gate"); refreshResults(); }
     else { const el = document.getElementById("scanstat"); if (el) el.innerHTML = scanText(); }
   } catch {}
 }, 30_000);
