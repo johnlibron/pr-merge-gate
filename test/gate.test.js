@@ -141,3 +141,12 @@ test("no write or destructive-schema signal from JS collection calls, helper nam
   const ruby = computeSignals({ ...pr, files: [{ filename: "lib/tasks/fix.rake", status: "added", patch: "+job.save!\n+execute 'TRUNCATE TABLE audits'" }] });
   assert.ok(ruby.signals.includes("prod_write") && ruby.signals.includes("destructive_sql"), ruby.signals.join());
 });
+
+test("collection calls in Ruby and Python are not record writes", () => {
+  const sig = (filename, patch) => computeSignals({ title: "t", body: "", additions: 1, deletions: 0, changed_files: 1, files: [{ filename, status: "modified", patch }] }).signals;
+  assert.ok(!sig("scripts/merge.py", '+settings.update({"a": 1})\n+items.remove(x)').includes("prod_write"));
+  assert.ok(!sig("lib/opts.rb", "+opts.delete(:force)").includes("prod_write"));
+  assert.ok(sig("lib/fix.rb", "+user.update!(name: n)").includes("prod_write"));
+  assert.ok(sig("app/fix.py", "+Job.objects.filter(a=1).update(b=2)").includes("prod_write"));
+  assert.ok(sig("app/fix.py", "+job.delete()").includes("prod_write"));
+});

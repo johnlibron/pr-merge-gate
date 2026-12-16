@@ -8,8 +8,9 @@ const CONFIG_PATH = /(^|\/)(\.env[^/]*|config\/|terraform\/|k8s\/|helm\/|charts\
 const DOC_PATH = /\.(md|mdx|txt|rst|adoc)$|(^|\/)docs?\//i;
 
 const WRITE_CODE = /\b(update_all|delete_all|destroy_all|update_columns?|update_attribute|insert_all|upsert_all|deleteMany|updateMany|bulkWrite|bulk_write|DELETE\s+FROM|UPDATE\s+\w+\s+SET|INSERT\s+INTO|MERGE\s+INTO)\b/i;
-const ORM_WRITE = /(\.destroy!?\b|\.save!?(\(|\s|$)|\.update!?\(|\.delete\(|\.remove\(|\.objects\.(filter|all)\([^)]*\)\.(update|delete)\()/;
-const ORM_FILE = /\.(rb|py|rake)$/i;
+const RB_WRITE = /\.(destroy|save|update)!?(\(|\s|$)/;
+const PY_WRITE = /\.(save|delete)\(\)|\.objects\..*\.(update|delete)\(/;
+const ormWrite = (file, line) => (/\.(rb|rake)$/i.test(file) && RB_WRITE.test(line)) || (/\.py$/i.test(file) && PY_WRITE.test(line));
 const DESTRUCTIVE_SQL = /\b(DROP\s+(TABLE|COLUMN|INDEX|DATABASE)|TRUNCATE\s+(TABLE\s+)?\w+|ALTER\s+TABLE\s+\w+\s+DROP)\b|\b(drop|truncate)\s+table\b|\b(remove_column|drop_table|rename_column|change_column|op\.drop_\w+)\b/;
 const MONEY = /\b(invoice|payment|billing|refund|charge|price|pricing|fee|fees|currency|amount_cents|stripe|payout|ledger|tax)\b/i;
 const AUTH = /\b(password|passwd|jwt|oauth2?|csrf|cors|saml|sso|acl|authoriz\w*|permissions?|access_token|refresh_token|id_token|api_key|bcrypt|hmac|signing_key)\b/i;
@@ -58,7 +59,7 @@ export function computeSignals(pr) {
     if (TEST_PATH.test(file)) return;
     if (SECRET.test(line)) hit("possible_secret", `${file}: (redacted)`);
     if (DOC_PATH.test(file)) return;
-    if (WRITE_CODE.test(line) || (ORM_FILE.test(file) && ORM_WRITE.test(line))) hit("prod_write", `${file}: ${line.trim().slice(0, 100)}`);
+    if (WRITE_CODE.test(line) || ormWrite(file, line)) hit("prod_write", `${file}: ${line.trim().slice(0, 100)}`);
     if (DESTRUCTIVE_SQL.test(line)) hit("destructive_sql", `${file}: ${line.trim().slice(0, 100)}`);
   });
 
