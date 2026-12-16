@@ -104,3 +104,36 @@ test("Claude Code scorer runs the CLI with no tools and reads structured output"
   const bad = createClaudeCodeScorer(config.llm, async () => JSON.stringify({ subtype: "error_max_turns", is_error: true, result: "nope" }));
   await assert.rejects(bad(pr, { signals: [] }), /claude CLI/);
 });
+
+test("automatic scans run on the chosen interval and never overlap", async () => {
+  const config = loadConfig(join(import.meta.dirname, "..", "gate.config.example.json"));
+  const dir = mkdtempSync(join(tmpdir(), "gate-"));
+  let clock = Date.now(), runs = 0, finish;
+  const scan = () => { runs++; return new Promise(r => { finish = r; }); };
+  const server = await startServer({ port: 0, config, dataDir: dir, scan, now: () => clock, tickMs: 5 });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body) => fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify(body) });
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    await post("/api/settings", { mode: "mine", repos: "acme/api", autoScanMinutes: 0 });
+    await wait(30);
+    assert.equal(runs, 0, "off means no automatic scan");
+    assert.equal((await post("/api/settings", { autoScanMinutes: 7 })).status, 200);
+    assert.equal((await (await fetch(base + "/api/settings")).json()).settings.autoScanMinutes, 0, "only the listed intervals are accepted");
+    await post("/api/settings", { autoScanMinutes: 60 });
+    await wait(30);
+    assert.equal(runs, 1, "no earlier scan, so the first one starts at once");
+    clock += 2 * 3_600_000;
+    await wait(30);
+    assert.equal(runs, 1, "a running scan is never started twice");
+    finish(); await wait(30);
+    assert.equal(runs, 2, "overdue, so the next scan starts as soon as the first ends");
+    finish(); await wait(10);
+    assert.equal(Date.parse((await (await fetch(base + "/api/status")).json()).next_scan_at), clock + 3_600_000);
+    clock += 3_599_000; await wait(30);
+    assert.equal(runs, 2, "not before the hour is up");
+    clock += 1_000; await wait(30);
+    assert.equal(runs, 3);
+    finish();
+  } finally { server.close(); }
+});

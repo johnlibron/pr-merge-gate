@@ -4,6 +4,8 @@ import { dirname } from "node:path";
 const copilot = repo => `repo:${repo} author:app/copilot-swe-agent`;
 const claude = repo => `repo:${repo} "Generated with Claude Code"`;
 
+export const AUTO_MINUTES = [0, 15, 30, 60, 120, 240, 480];
+
 export const SAMPLES = [
   { id: "dotnet-runtime-copilot", repo: "dotnet/runtime", agent: "Copilot coding agent", query: copilot("dotnet/runtime"), on: true },
   { id: "vscode-claude", repo: "microsoft/vscode", agent: "Claude Code", query: claude("microsoft/vscode"), on: true },
@@ -36,6 +38,7 @@ export function cleanSettings(input, fallback = {}) {
     scorer: ["heuristic", "claude-code", "api"].includes(s.scorer) ? s.scorer : s.llm === true ? "api" : "heuristic",
     samples: Array.isArray(s.samples) && s.samples.some(id => SAMPLE_IDS.has(id)) ? s.samples.filter(id => SAMPLE_IDS.has(id)) : DEFAULT_SAMPLES,
     maxPerRepo: Math.max(1, Math.min(500, Math.round(Number(s.maxPerRepo) || 50))),
+    autoScanMinutes: AUTO_MINUTES.includes(Number(s.autoScanMinutes)) ? Number(s.autoScanMinutes) : 0,
   };
 }
 

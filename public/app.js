@@ -13,7 +13,7 @@ let DATA = null, SETTINGS = null, SAMPLES = [], STATUS = { running: false }, LAB
 const LEVELS = ["low", "medium", "high"];
 const levelOf = score => LEVELS[Math.max(0, Math.min(2, Math.round(score)))];
 const scorerName = () => (DATA && /Claude/.test(DATA.scorer) ? "Claude" : "the built-in rules");
-const state = { t: null, lane: null, q: "", repo: "all", author: "all", aiSource: "all", sort: { k: "lane", dir: 1 }, open: null, error: null };
+const state = { t: null, lane: null, q: "", repo: "all", author: "all", aiSource: "all", sort: { k: "lane", dir: 1 }, open: null, error: null, page: 0, perPage: +(localStorage.getItem("pr-merge-gate:perPage") || 25) };
 
 function loadThresholds(fromReport) {
   try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) return { ...DEFAULT_THRESHOLDS, ...fromReport, ...s }; } catch {}
@@ -30,7 +30,7 @@ async function api(path, body) {
 
 async function load() {
   const [gate, s, st, lb] = await Promise.all([api("/api/gate"), api("/api/settings"), api("/api/status"), api("/api/labels")]);
-  DATA = gate; SETTINGS = s.settings; SAMPLES = s.samples; STATUS = st; LABELS = lb || {};
+  DATA = gate; SETTINGS = s.settings; SAMPLES = s.samples; STATUS = st; seenFinish = st.finished_at; LABELS = lb || {};
   if (DATA) state.t ||= loadThresholds(DATA.thresholds);
 }
 
@@ -67,21 +67,25 @@ function sourcesPanel() {
           <option value="claude-code"${s.scorer === "claude-code" ? " selected" : ""}>Claude, via your Claude Code sign-in</option>
           <option value="api"${s.scorer === "api" ? " selected" : ""}>Claude API (billed per PR)</option>
         </select></label>
+      <label class="pick">Scan automatically
+        <select id="s-auto">${[[0, "Off"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [120, "Every 2 hours"], [240, "Every 4 hours"], [480, "Every 8 hours"]].map(([m, l]) => `<option value="${m}"${s.autoScanMinutes === m ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       <button class="primary" id="scan" ${STATUS.running ? "disabled" : ""}>${STATUS.running ? "Scanning…" : "Scan now"}</button>
       <span id="scanstat" class="scanstat">${scanText()}</span>
-    </div>`;
+    </div>
+    ${s.autoScanMinutes ? `<p class="hint">Automatic scans run while the app is running in a terminal (<code>npm start</code>), even with this page closed. They use the same repos and scorer as Scan now${s.scorer === "api" ? ", so with the Claude API every scan is billed" : s.scorer === "claude-code" ? ", so with Claude every scan uses your Claude plan" : ""}. The page refreshes itself when one finishes.</p>` : ""}`;
 }
 
 function scanText() {
   if (STATUS.running) return esc(STATUS.text || "Scanning…");
   if (STATUS.phase === "error") return `<span class="bad">Scan failed: ${esc(STATUS.error)}</span>`;
-  if (DATA) return `Last scan ${esc(ago(DATA.generated_at))}: ${DATA.prs.length} ${DATA.ai_only ? "AI-written" : ""} of ${DATA.scanned} open PRs (${esc(DATA.source)})`;
-  return "No scan yet.";
+  const next = STATUS.next_scan_at ? ` · next automatic scan at ${new Date(STATUS.next_scan_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+  if (DATA) return `Last scan ${esc(ago(DATA.generated_at))}: ${DATA.prs.length} ${DATA.ai_only ? "AI-written" : ""} of ${DATA.scanned} open PRs (${esc(DATA.source)})${next}`;
+  return `No scan yet.${next}`;
 }
 
 function readSourceForm() {
   const v = id => document.getElementById(id);
-  const out = { mode: SETTINGS.mode, samples: [...document.querySelectorAll("[data-sample]")].filter(c => c.checked).map(c => c.dataset.sample), maxPerRepo: +v("s-max").value, aiOnly: v("s-ai").checked, scorer: v("s-scorer").value };
+  const out = { mode: SETTINGS.mode, samples: [...document.querySelectorAll("[data-sample]")].filter(c => c.checked).map(c => c.dataset.sample), maxPerRepo: +v("s-max").value, autoScanMinutes: +v("s-auto").value, aiOnly: v("s-ai").checked, scorer: v("s-scorer").value };
   if (!out.samples.length) delete out.samples;
   if (v("s-repos")) { out.repos = v("s-repos").value; out.search = v("s-search").value; }
   return out;
@@ -91,7 +95,11 @@ const redrawSources = () => { document.getElementById("src").innerHTML = sources
 
 async function saveSources(patch = {}) {
   const r = await api("/api/settings", { ...readSourceForm(), ...patch });
+  const autoChanged = r.settings.autoScanMinutes !== SETTINGS.autoScanMinutes || r.settings.scorer !== SETTINGS.scorer;
   SETTINGS = r.settings;
+  STATUS = await api("/api/status");
+  if (autoChanged) redrawSources();
+  else { const el = document.getElementById("scanstat"); if (el) el.innerHTML = scanText(); }
 }
 
 async function startScan() {
@@ -108,7 +116,10 @@ async function startScan() {
   if (STATUS.running) poll();
 }
 
+let polling = false, seenFinish = null;
 async function poll() {
+  if (polling) return;
+  polling = true;
   while (true) {
     await new Promise(r => setTimeout(r, 1000));
     STATUS = await api("/api/status");
@@ -116,9 +127,20 @@ async function poll() {
     const el = document.getElementById("scanstat");
     if (el) el.innerHTML = scanText();
   }
+  polling = false; seenFinish = STATUS.finished_at;
   if (STATUS.phase === "done") { DATA = await api("/api/gate"); if (DATA) state.t ||= loadThresholds(DATA.thresholds); }
   render();
 }
+
+setInterval(async () => {
+  if (polling || !SETTINGS || !SETTINGS.autoScanMinutes) return;
+  try {
+    STATUS = await api("/api/status");
+    if (STATUS.running) poll();
+    else if (STATUS.phase === "done" && STATUS.finished_at && STATUS.finished_at !== seenFinish) { seenFinish = STATUS.finished_at; DATA = await api("/api/gate"); render(); }
+    else { const el = document.getElementById("scanstat"); if (el) el.innerHTML = scanText(); }
+  } catch {}
+}, 30_000);
 
 function meter(value, max, cut, color) {
   const pct = Math.max(0, Math.min(1, value / max)) * 100, cpct = Math.max(0, Math.min(1, cut / max)) * 100;
@@ -337,7 +359,19 @@ function render() {
   <div id="dyn" style="display:grid;gap:20px">${body(t, counts, shown, scoped, repos, authors, sources, arrow, opt)}</div>`;
 }
 
+function pageList(cur, total) {
+  if (total <= 7) return [...Array(total).keys()];
+  const keep = new Set([0, total - 1, cur - 1, cur, cur + 1].filter(n => n >= 0 && n < total));
+  const out = [];
+  [...keep].sort((a, b) => a - b).forEach((n, i, a) => { if (i && n - a[i - 1] > 1) out.push(null); out.push(n); });
+  return out;
+}
+
 function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
+  const per = state.perPage || shown.length || 1;
+  const pages = Math.max(1, Math.ceil(shown.length / per));
+  state.page = Math.min(Math.max(0, state.page), pages - 1);
+  const from = state.page * per, pageRows = shown.slice(from, from + per);
   return `
   <section class="lanes" aria-label="Lanes">
     ${LANES.map(l => `<button type="button" class="lane c-${l.id}" data-lane="${l.id}" aria-pressed="${state.lane === l.id}"><span class="nm">${l.name}</span><b class="num">${counts[l.id]}</b><span>${l.hint}</span></button>`).join("")}
@@ -349,7 +383,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
       <select id="repo" aria-label="Repository">${opt("all", state.repo, "All repos")}${repos.map(r => opt(r, state.repo)).join("")}</select>
       <select id="author" aria-label="Author">${opt("all", state.author, "All authors")}${authors.map(a => opt(a, state.author)).join("")}</select>
       <select id="aisrc" aria-label="AI evidence">${opt("all", state.aiSource, "Any AI evidence")}${sources.map(s => opt(s, state.aiSource, "AI by " + s)).join("")}</select>
-      <span class="num" style="color:var(--muted);font-size:.88rem">${shown.length} of ${scoped.length} shown${state.lane ? " · " + LANE_BY_ID[state.lane].name : ""}</span>
+      <span class="num" style="color:var(--muted);font-size:.88rem">${shown.length} of ${scoped.length} match${state.lane ? " · " + LANE_BY_ID[state.lane].name : ""}</span>
     </div>
     <div class="tablewrap"><table>
       <thead><tr>
@@ -362,7 +396,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
       </tr></thead>
       <tbody>
         ${shown.length ? "" : `<tr><td colspan="9" class="empty">No PRs match these filters.</td></tr>`}
-        ${shown.map(({ pr, d }) => `
+        ${pageRows.map(({ pr, d }) => `
           <tr class="row" data-key="${esc(pr.key)}" style="--lc:${LANE_COLOR[d.lane]}" tabindex="0" aria-expanded="${state.open === pr.key}">
             <td><span class="pill p-${d.lane}">${LANE_BY_ID[d.lane].name}</span>${d.approved ? `<br><span class="tag">approved</span>` : ""}</td>
             <td style="min-width:280px"><div class="key"><a href="${safeUrl(pr.url)}" target="_blank" rel="noopener">${esc(pr.key)}</a> · ${esc(pr.author)}</div><div class="title">${esc(pr.title)}</div></td>
@@ -377,6 +411,15 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
           ${state.open === pr.key ? detail(pr, d) : ""}`).join("")}
       </tbody>
     </table></div>
+    ${shown.length ? `<div class="pager">
+      <span class="num muted">${from + 1}–${from + pageRows.length} of ${shown.length}</span>
+      <span class="pages">
+        <button type="button" class="plain" data-page="${state.page - 1}" ${state.page === 0 ? "disabled" : ""} aria-label="Previous page">‹ Prev</button>
+        ${pageList(state.page, pages).map(n => n === null ? `<span class="muted">…</span>` : `<button type="button" class="plain${n === state.page ? " on" : ""}" data-page="${n}" aria-current="${n === state.page}">${n + 1}</button>`).join("")}
+        <button type="button" class="plain" data-page="${state.page + 1}" ${state.page >= pages - 1 ? "disabled" : ""} aria-label="Next page">Next ›</button>
+      </span>
+      <label class="muted">Rows per page <select id="perpage">${[10, 25, 50, 100, 0].map(n => `<option value="${n}"${state.perPage === n ? " selected" : ""}>${n || "All"}</option>`).join("")}</select></label>
+    </div>` : ""}
   </section>
 
   ${howPanel()}
@@ -472,7 +515,7 @@ app.addEventListener("input", e => {
   if (id === "td") update({ destructive: +e.target.value });
   else if (id === "th") update({ needsHuman: +e.target.value });
   else if (id === "tr") update({ risk: +e.target.value });
-  else if (id === "q") { state.q = e.target.value; redrawBody(); const q = document.getElementById("q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  else if (id === "q") { state.q = e.target.value; state.page = 0; redrawBody(); const q = document.getElementById("q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
 });
 app.addEventListener("change", e => {
   const id = e.target.id;
@@ -481,17 +524,20 @@ app.addEventListener("change", e => {
   if (id.startsWith("s-")) { saveSources().catch(err => { STATUS = { phase: "error", error: err.message }; document.getElementById("scanstat").innerHTML = scanText(); }); return; }
   if (id === "bs") update({ backstop: e.target.checked });
   else if (id === "rc") update({ requireCi: e.target.checked });
-  else if (id === "repo") { state.repo = e.target.value; redrawBody(); }
-  else if (id === "author") { state.author = e.target.value; redrawBody(); }
-  else if (id === "aisrc") { state.aiSource = e.target.value; redrawBody(); }
+  else if (id === "repo") { state.repo = e.target.value; state.page = 0; redrawBody(); }
+  else if (id === "author") { state.author = e.target.value; state.page = 0; redrawBody(); }
+  else if (id === "perpage") { state.perPage = +e.target.value; state.page = 0; localStorage.setItem("pr-merge-gate:perPage", e.target.value); redrawBody(); }
+  else if (id === "aisrc") { state.aiSource = e.target.value; state.page = 0; redrawBody(); }
 });
 function toggleRow(key) { state.open = state.open === key ? null : key; redrawBody(); }
 app.addEventListener("click", async e => {
   if (e.target.closest("a")) return;
   const lane = e.target.closest("[data-lane]");
-  if (lane) { state.lane = state.lane === lane.dataset.lane ? null : lane.dataset.lane; return redrawBody(); }
+  if (lane) { state.lane = state.lane === lane.dataset.lane ? null : lane.dataset.lane; state.page = 0; return redrawBody(); }
+  const pg = e.target.closest("[data-page]");
+  if (pg && !pg.disabled) { state.page = +pg.dataset.page; state.open = null; redrawBody(); document.querySelector('[aria-label="Pull requests"]').scrollIntoView({ block: "start" }); return; }
   const sort = e.target.closest("[data-sort]");
-  if (sort) { const k = sort.dataset.sort; state.sort = { k, dir: state.sort.k === k ? -state.sort.dir : (k === "lane" || k === "pr" ? 1 : -1) }; return redrawBody(); }
+  if (sort) { const k = sort.dataset.sort; state.sort = { k, dir: state.sort.k === k ? -state.sort.dir : (k === "lane" || k === "pr" ? 1 : -1) }; state.page = 0; return redrawBody(); }
   if (e.target.id === "reset") { localStorage.removeItem(STORE); state.t = { ...DEFAULT_THRESHOLDS, ...DATA.thresholds }; return render(); }
   const mode = e.target.closest("[data-mode]");
   if (mode && mode.dataset.mode !== SETTINGS.mode) {
