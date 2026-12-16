@@ -4,7 +4,7 @@ const app = document.getElementById("app");
 const LANE_BY_ID = Object.fromEntries(LANES.map(l => [l.id, l]));
 const LANE_COLOR = { blocked: "var(--block)", destructive: "var(--destroy)", needs_human: "var(--human)", senior: "var(--senior)", safe: "var(--safe)" };
 const STORE = "pr-merge-gate:thresholds";
-const HOW = "pr-merge-gate:how";
+const HOW = "pr-merge-gate:how-open";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = u => (/^https:\/\//.test(u || "") ? esc(u) : "#");
@@ -170,7 +170,7 @@ function breakdown(h, t) {
   }).join("")}</div>`;
 }
 
-const howPanel = () => `<details class="panel howto" id="how"${localStorage.getItem(HOW) === "closed" ? "" : " open"}>${SETTINGS ? howItWorks() : ""}</details>`;
+const howPanel = () => `<details class="panel howto" id="how"${localStorage.getItem(HOW) === "open" ? " open" : ""}>${SETTINGS ? howItWorks() : ""}</details>`;
 
 function howItWorks() {
   const t = state.t || DEFAULT_THRESHOLDS;

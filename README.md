@@ -23,7 +23,7 @@ Pull requests arrive faster than people can review them, more so with AI coding 
 A typical day:
 
 1. Run `npm start` and open the page. Your repos are already listed from last time.
-2. The **How it works** panel under it walks through a scan step by step, lists every weight the built-in rules use, shows your current cuts, and compares the scorers. Each PR row also shows how its score was built.
+2. The **How it works** panel under the table (closed until you click it; the page remembers if you leave it open) walks through a scan step by step, lists every weight the built-in rules use, shows your current cuts, and compares the scorers. Each PR row also shows how its score was built.
 
 Press **Scan now**, or set **Scan automatically** (every 15 minutes to every 8 hours) and leave `npm start` running: it rescans in the background, even with the page closed, and an open page refreshes itself when a scan finishes. The PR table shows 10 rows a page; pick 25, 50, 100 or All under it.
 
