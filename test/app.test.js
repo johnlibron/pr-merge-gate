@@ -81,6 +81,10 @@ test("server: local-only, same-origin JSON posts, saves settings and labels, run
     await post("/api/scan", {});
     assert.ok(seen.search.some(q => q.includes("dotnet/runtime")));
     release();
+    await new Promise(r => setTimeout(r, 10));
+    await post("/api/scan", { samples: ["posthog-claude", "not-a-sample"] });
+    assert.deepEqual(seen.search, ['repo:PostHog/posthog "Generated with Claude Code"']);
+    release();
   } finally { server.close(); }
 });
 

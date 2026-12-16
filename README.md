@@ -23,7 +23,9 @@ AI coding agents open pull requests faster than people can review them, and thei
 A typical day:
 
 1. Run `npm start` and open the page. Your repos are already listed from last time.
-2. Press **Scan now**. It reads the open PRs, keeps the AI-written ones, and sorts them into lanes.
+2. The **How it works** panel under it walks through a scan step by step, lists every weight the built-in rules use, shows your current cuts, and compares the scorers. Each PR row also shows how its score was built.
+
+Press **Scan now**. It reads the open PRs, keeps the AI-written ones, and sorts them into lanes.
 3. Work from the bottom up. **Safe to merge** PRs go to any reviewer. **Senior review** PRs go to someone who knows that area. **Needs human** and **Destructive** PRs go to whoever owns the decision or the production run. **Blocked** PRs go back to the agent or the author.
 4. Open a row to see why it landed there: every rule that fired, the code signals with the lines that triggered them, and Claude's reasons if Claude scored it.
 5. Move the sliders if a lane is too strict or too loose for your team. The page remembers them.
@@ -41,7 +43,7 @@ npm start               # http://127.0.0.1:8787
 On the page, under **What to scan**:
 
 - **My repos**: list your repositories, one per line (`owner/name` or a github.com link). You can also add GitHub searches, such as `org:your-org author:app/copilot-swe-agent`. Your list is saved in `data/settings.json`, so it is there next time.
-- **Public sample**: Copilot coding-agent PRs in `dotnet/runtime` and Claude Code PRs in `microsoft/vscode`. Use it to try the gate without your own repos. Switching to it keeps your own list.
+- **Public sample**: ten public repos with many open AI-agent PRs, so you can try the gate without your own repos: Copilot coding-agent PRs in `dotnet/runtime`, `microsoft/vscode`, `dotnet/aspnetcore` and `Azure/azure-sdk-for-python`, and Claude Code PRs in `microsoft/vscode`, `PostHog/posthog`, `pydantic/pydantic-ai`, `getsentry/sentry`, `vercel/next.js` and `anthropics/claude-code`. Tick the ones to scan. Switching to the sample keeps your own list.
 
 Press **Scan now**. The page shows progress, then the lanes. Each scan looks at the most recently updated open PRs, up to the number set in **Open PRs per repo or search** (default 50). A PR that is not obviously AI-written costs one extra request to check its commits. Only AI-written PRs get the full fetch: files, reviews and CI.
 

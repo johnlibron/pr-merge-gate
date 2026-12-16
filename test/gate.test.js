@@ -121,3 +121,23 @@ test("Claude scorer surfaces a refusal as an error", async () => {
   const score = await createClaudeScorer({ model: "claude-opus-5-5", effort: "low", runs: 1, maxDiffChars: 1000 }, client);
   await assert.rejects(score(byTitle("Fix typos"), { signals: [] }), /declined \(cyber\)/);
 });
+
+test("built-in rules show how each score adds up", async () => {
+  const [pr] = await scorePullRequests([byTitle("Workaround: Re-link")], config);
+  const d = pr.heuristic.destructive;
+  assert.equal(d.parts[0].why, "starting point");
+  assert.ok(Math.abs(d.parts.reduce((a, p) => a + p.value, 0) - d.p) < 0.001 || d.p === 0.98);
+  assert.ok(d.parts.some(p => p.signal === "prod_write"));
+});
+
+test("no write or destructive-schema signal from JS collection calls, helper names or docs", () => {
+  const pr = { title: "t", body: "", additions: 3, deletions: 0, changed_files: 2, files: [
+    { filename: "src/node/canvasService.ts", status: "modified", patch: "+this._sources.delete(source.id);\n+const t = truncateWithMarker(title); // truncate long titles\n+editor.save();" },
+    { filename: "AGENTS.md", status: "modified", patch: "+Run DROP TABLE users only in a test database." },
+  ] };
+  const { signals } = computeSignals(pr);
+  assert.ok(!signals.includes("prod_write"), signals.join());
+  assert.ok(!signals.includes("destructive_sql"), signals.join());
+  const ruby = computeSignals({ ...pr, files: [{ filename: "lib/tasks/fix.rake", status: "added", patch: "+job.save!\n+execute 'TRUNCATE TABLE audits'" }] });
+  assert.ok(ruby.signals.includes("prod_write") && ruby.signals.includes("destructive_sql"), ruby.signals.join());
+});

@@ -1,6 +1,6 @@
 import { detectAi } from "./ai-detect.js";
-import { computeSignals } from "./signals.js";
-import { heuristicScore } from "./heuristic.js";
+import { computeSignals, SIGNAL_INFO } from "./signals.js";
+import { heuristicScore, RULES_FOR_PAGE } from "./heuristic.js";
 import { reviewState } from "./gate.js";
 import { QUESTIONS, cleanBody } from "./questions.js";
 import { pool } from "./github.js";
@@ -65,6 +65,8 @@ export function buildReport(prs, config, meta = {}) {
     scanned: meta.scanned ?? prs.length,
     thresholds: config.thresholds,
     questions: QUESTIONS,
+    rules: RULES_FOR_PAGE,
+    signal_info: SIGNAL_INFO,
     prs,
   };
 }

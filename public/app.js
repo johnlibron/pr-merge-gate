@@ -4,11 +4,12 @@ const app = document.getElementById("app");
 const LANE_BY_ID = Object.fromEntries(LANES.map(l => [l.id, l]));
 const LANE_COLOR = { blocked: "var(--block)", destructive: "var(--destroy)", needs_human: "var(--human)", senior: "var(--senior)", safe: "var(--safe)" };
 const STORE = "pr-merge-gate:thresholds";
+const HOW = "pr-merge-gate:how";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = u => (/^https:\/\//.test(u || "") ? esc(u) : "#");
 
-let DATA = null, SETTINGS = null, SAMPLE = null, STATUS = { running: false }, LABELS = {};
+let DATA = null, SETTINGS = null, SAMPLES = [], STATUS = { running: false }, LABELS = {};
 const LEVELS = ["low", "medium", "high"];
 const levelOf = score => LEVELS[Math.max(0, Math.min(2, Math.round(score)))];
 const scorerName = () => (DATA && /Claude/.test(DATA.scorer) ? "Claude" : "the built-in rules");
@@ -29,7 +30,7 @@ async function api(path, body) {
 
 async function load() {
   const [gate, s, st, lb] = await Promise.all([api("/api/gate"), api("/api/settings"), api("/api/status"), api("/api/labels")]);
-  DATA = gate; SETTINGS = s.settings; SAMPLE = s.sample; STATUS = st; LABELS = lb || {};
+  DATA = gate; SETTINGS = s.settings; SAMPLES = s.samples; STATUS = st; LABELS = lb || {};
   if (DATA) state.t ||= loadThresholds(DATA.thresholds);
 }
 
@@ -49,8 +50,8 @@ function sourcesPanel() {
       </div>
     </div>
     ${sample ? `
-      <p class="sub">${esc(SAMPLE.note)} Use it to try the gate. Your own list is kept.</p>
-      <ul class="files">${SAMPLE.search.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : `
+      <p class="sub">Public repos with many open PRs from AI agents. Tick the ones to scan. Your own list is kept.</p>
+      <div class="samples">${SAMPLES.map(x => `<label class="check" title="${esc(x.query)}"><input type="checkbox" data-sample="${esc(x.id)}" ${s.samples.includes(x.id) ? "checked" : ""}><span><b>${esc(x.repo)}</b> <span class="muted">${esc(x.agent)}</span></span></label>`).join("")}</div>` : `
       <div class="srcgrid">
         <label>Repositories, one per line <small>owner/name or a github.com link</small>
           <textarea id="s-repos" rows="4" spellcheck="false" placeholder="your-org/api&#10;your-org/web">${esc(s.repos.join("\n"))}</textarea></label>
@@ -80,7 +81,8 @@ function scanText() {
 
 function readSourceForm() {
   const v = id => document.getElementById(id);
-  const out = { mode: SETTINGS.mode, maxPerRepo: +v("s-max").value, aiOnly: v("s-ai").checked, scorer: v("s-scorer").value };
+  const out = { mode: SETTINGS.mode, samples: [...document.querySelectorAll("[data-sample]")].filter(c => c.checked).map(c => c.dataset.sample), maxPerRepo: +v("s-max").value, aiOnly: v("s-ai").checked, scorer: v("s-scorer").value };
+  if (!out.samples.length) delete out.samples;
   if (v("s-repos")) { out.repos = v("s-repos").value; out.search = v("s-search").value; }
   return out;
 }
@@ -123,6 +125,68 @@ function meter(value, max, cut, color) {
   return `<div class="meter" title="${value.toFixed(3)} (cut ${cut.toFixed(2)})"><div class="bar" style="--mc:${color}"><i style="width:${pct}%"></i><s style="left:calc(${cpct}% - 1px)"></s></div><span class="num mono${value >= cut ? " hot" : ""}">${value.toFixed(2)}</span></div>`;
 }
 
+function breakdown(h, t) {
+  const cuts = { destructive: t.destructive, needs_human: t.needsHuman, risk: t.risk };
+  return `<div class="bd">${["destructive", "needs_human", "risk"].map(k => {
+    const x = h[k], total = k === "risk" ? x.score : x.p;
+    if (!x.parts) return `<div><b class="mono">${k}</b> ${total}</div>`;
+    return `<div><b class="mono">${k}</b>
+      <ul>${x.parts.map(p => `<li><span class="num mono">+${p.value.toFixed(2)}</span> ${esc(p.why)}</li>`).join("")}</ul>
+      <div class="bdtotal num mono">= ${total.toFixed(2)} <span class="${total >= cuts[k] ? "over" : "under"}">${total >= cuts[k] ? "≥" : "<"} cut ${cuts[k].toFixed(2)}</span></div></div>`;
+  }).join("")}</div>`;
+}
+
+function howItWorks() {
+  const t = state.t || DEFAULT_THRESHOLDS;
+  const rules = DATA && DATA.rules, info = (DATA && DATA.signal_info) || {};
+  const cut = { destructive: t.destructive, needs_human: t.needsHuman, risk: t.risk };
+  const lane = { destructive: "Destructive", needs_human: "Needs human", risk: "Senior review" };
+  const steps = [
+    ["List", `Takes the most recently updated open PRs from each repo or search, up to ${SETTINGS ? SETTINGS.maxPerRepo : 50} each.`],
+    ["AI-written?", "Checks the author, a marker in the description, AI co-author lines in commits, the branch prefix and labels. Any one is enough, and it shows in the <b>AI by</b> column. Other PRs are skipped after one quick request."],
+    ["Fetch", "For each AI-written PR: the changed files and diff, commits, reviews and CI checks."],
+    ["Read the diff", "Finds <b>code signals</b>: risky patterns such as record writes, migrations, money, auth, secrets or no tests."],
+    ["Score", "Answers three questions: <b>destructive</b> and <b>needs_human</b> as a probability 0 to 1, and <b>risk</b> from 0 (low) to 2 (high)."],
+    ["Verdict", "Checks the lanes in order against your cuts. The first lane that matches is the verdict."],
+  ];
+  return `<summary><h2>How it works</h2><span class="muted">from a GitHub repo to a verdict for each PR</span></summary>
+    <ol class="flow">${steps.map(([n, txt]) => `<li><b>${n}</b><span>${txt}</span></li>`).join("")}</ol>
+
+    ${rules ? `<h3 class="gap">From signals to scores (built-in rules)</h3>
+    <p class="hint">Each score starts at a base value and adds a weight for every signal or phrase found. Change a cut and the lane changes; the weights stay the same.</p>
+    <div class="rulegrid">${["destructive", "needs_human", "risk"].map(k => `<div class="rulebox">
+      <b class="mono">${k}</b> <span class="tag">${esc(rules[k].unit)}</span>
+      <table class="rules"><tbody>
+        <tr><td class="num mono">${rules[k].base.toFixed(2)}</td><td>starting point</td></tr>
+        ${rules[k].adds.map(a => `<tr><td class="num mono">+${a.value.toFixed(2)}</td><td>${a.kind === "signal" ? `<span class="tag">${esc(a.when)}</span> ${esc(info[a.when] || "")}` : esc(a.when)}</td></tr>`).join("")}
+      </tbody></table>
+      <p class="hint">Total ≥ <b class="num">${cut[k].toFixed(2)}</b> (your cut) → <b>${lane[k]}</b>${k === "risk" ? "" : `. Capped at ${rules[k].max}.`}</p>
+    </div>`).join("")}</div>` : ""}
+
+    <h3 class="gap">From scores to a verdict</h3>
+    <ol class="order">
+      <li><b class="c-blocked">Blocked</b>: CI failing, running${t.requireCi ? " or missing" : ""}; changes requested; draft; merge conflict; or a possible secret in the diff. These come from GitHub and the diff, not the scores.</li>
+      <li><b class="c-destructive">Destructive</b>: destructive ≥ ${t.destructive.toFixed(2)}${t.backstop ? ", or the code backstop (a one-off script that writes records, or a destructive schema change)" : ""}.</li>
+      <li><b class="c-needs_human">Needs human</b>: needs_human ≥ ${t.needsHuman.toFixed(2)}.</li>
+      <li><b class="c-senior">Senior review</b>: risk ≥ ${t.risk.toFixed(2)}.</li>
+      <li><b class="c-safe">Safe to merge</b>: none of the above. Without an approval it still needs one review.</li>
+    </ol>
+
+    <h3 class="gap">Which scorer to use</h3>
+    <div class="tablewrap"><table class="cmp">
+      <thead><tr><th></th><th>Built-in rules</th><th>Claude, via Claude Code</th><th>Claude API</th></tr></thead>
+      <tbody>
+        <tr><th>Reads</th><td>file paths, the added lines (pattern matching) and phrases in the description</td><td colspan="2">the whole description and diff, told to trust the diff over the description</td></tr>
+        <tr><th>Catches</th><td>what the rules name: writes, migrations, money, auth, secrets, size, no tests</td><td colspan="2">meaning: a "small fix" that changes billing, a script that only reads, a PR that says it waits on someone</td></tr>
+        <tr><th>Misses</th><td>anything not in the patterns; a mention of "fee" counts as money even in a comment</td><td colspan="2">can misjudge; scores vary a little between runs (turn up <code>runs</code> to average)</td></tr>
+        <tr><th>Explains</th><td>every weight it added (open a row)</td><td colspan="2">one sentence per question naming the file or line</td></tr>
+        <tr><th>Speed</th><td>instant</td><td colspan="2">about 10 to 30 seconds a PR, three at a time</td></tr>
+        <tr><th>Cost</th><td>free</td><td>part of your Claude plan's usage, no API key</td><td>billed per PR to an Anthropic Console account</td></tr>
+      </tbody>
+    </table></div>
+    <p class="hint">With Claude, the built-in rules still run: their breakdown shows under each PR for comparison, and they take over for any PR Claude fails on. Signals and the code backstop come from the diff either way.</p>`;
+}
+
 function detail(pr, d) {
   const s = pr.scores, h = pr.heuristic;
   const runs = x => (x.runs && x.runs.length > 1 ? x.runs.join(" · ") + " → " : "");
@@ -146,8 +210,9 @@ function detail(pr, d) {
         <dt>risk</dt><dd>${runs(s.risk)}${s.risk.score} (${esc(s.risk.level)})</dd>
         ${s.risk.dist ? `<dt>risk split</dt><dd>low ${s.risk.dist[0]} · medium ${s.risk.dist[1]} · high ${s.risk.dist[2]}</dd>` : ""}
       </dl>
-      ${s.destructive.why ? `<h3>Claude's reasons</h3><ul class="reasons"><li><b class="mono">destructive</b> ${esc(s.destructive.why)}</li><li><b class="mono">needs_human</b> ${esc(s.needs_human.why)}</li><li><b class="mono">risk</b> ${esc(s.risk.why)}</li></ul>` : ""}
-      ${pr.llm ? `<h3>Heuristic, for comparison</h3><dl class="kv mono"><dt>destructive</dt><dd>${h.destructive.p}</dd><dt>needs_human</dt><dd>${h.needs_human.p}</dd><dt>risk</dt><dd>${h.risk.score}</dd></dl>` : ""}
+      ${pr.llm && s.destructive.why ? `<h3>Claude's reasons</h3><ul class="reasons"><li><b class="mono">destructive</b> ${esc(s.destructive.why)}</li><li><b class="mono">needs_human</b> ${esc(s.needs_human.why)}</li><li><b class="mono">risk</b> ${esc(s.risk.why)}</li></ul>` : ""}
+      <h3>${pr.llm ? "Built-in rules, for comparison" : "How the score was built"}</h3>
+      ${breakdown(h, state.t)}
       ${pr.llm_error ? `<p class="warn">Claude scoring failed, so the heuristic was used: ${esc(pr.llm_error)}</p>` : ""}
       ${pr.llm && pr.llm.diff_truncated ? `<p class="warn">The diff was larger than the LLM budget; some patches were left out of its view.</p>` : ""}
     </div>
@@ -220,7 +285,8 @@ function render() {
     <div class="meta"><span class="ro">Read-only</span>${DATA ? `<br>scorer: ${esc(DATA.scorer)}` : ""}</div>
   </header>
   ${state.error ? `<div class="error">${esc(state.error)}</div>` : ""}
-  <section class="panel" id="src" aria-label="What to scan">${SETTINGS ? sourcesPanel() : ""}</section>`;
+  <section class="panel" id="src" aria-label="What to scan">${SETTINGS ? sourcesPanel() : ""}</section>
+  <details class="panel howto" id="how"${localStorage.getItem(HOW) === "closed" ? "" : " open"}>${SETTINGS ? howItWorks() : ""}</details>`;
   if (!DATA) { app.innerHTML = head + (SETTINGS ? `<p class="empty">Add your repos above, or switch to Public sample, then press Scan now.</p>` : ""); return; }
   const { t, counts, shown, scoped, repos, authors, sources, arrow, opt, backstopOnly } = view();
   app.innerHTML = `${head}
@@ -266,7 +332,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
         <th><button data-sort="destructive">destructive${arrow("destructive")}</button></th>
         <th><button data-sort="needs_human">needs_human${arrow("needs_human")}</button></th>
         <th><button data-sort="risk">risk${arrow("risk")}</button></th>
-        <th>CI / review</th><th>Signals</th><th>AI by</th><th>Your call</th>
+        <th title="CI result on the head commit, then the review state">CI / review</th><th title="Risky patterns found in the diff">Signals</th><th title="The evidence that an AI agent wrote this PR: author, description, commits, branch or label">AI by</th><th title="Your own risk label and hold flag">Your call</th>
       </tr></thead>
       <tbody>
         ${shown.length ? "" : `<tr><td colspan="9" class="empty">No PRs match these filters.</td></tr>`}
@@ -367,7 +433,11 @@ async function saveLabel(patch) {
   redrawBody();
 }
 
-function update(patch) { state.t = { ...state.t, ...patch }; saveThresholds(); redrawBody(); }
+function update(patch) {
+  state.t = { ...state.t, ...patch }; saveThresholds(); redrawBody();
+  const how = document.getElementById("how");
+  if (how) how.innerHTML = howItWorks();
+}
 
 app.addEventListener("input", e => {
   const id = e.target.id;
@@ -378,6 +448,7 @@ app.addEventListener("input", e => {
 });
 app.addEventListener("change", e => {
   const id = e.target.id;
+  if (e.target.hasAttribute("data-sample")) { saveSources().catch(err => { STATUS = { phase: "error", error: err.message }; document.getElementById("scanstat").innerHTML = scanText(); }); return; }
   if (e.target.hasAttribute("data-label-hold")) return saveLabel({ url: e.target.dataset.url, hold: e.target.checked });
   if (id.startsWith("s-")) { saveSources().catch(err => { STATUS = { phase: "error", error: err.message }; document.getElementById("scanstat").innerHTML = scanText(); }); return; }
   if (id === "bs") update({ backstop: e.target.checked });
@@ -409,5 +480,7 @@ app.addEventListener("keydown", e => {
   const row = e.target.closest && e.target.closest("tr.row");
   if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleRow(row.dataset.key); }
 });
+
+app.addEventListener("toggle", e => { if (e.target.id === "how") localStorage.setItem(HOW, e.target.open ? "open" : "closed"); }, true);
 
 load().then(() => { render(); if (STATUS.running) poll(); }, err => { state.error = err.message; render(); });

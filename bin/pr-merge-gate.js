@@ -5,7 +5,7 @@ import { loadConfig } from "../src/config.js";
 import { runScan } from "../src/run-scan.js";
 import { decide, LANES } from "../src/gate.js";
 import { startServer } from "../src/server.js";
-import { SAMPLE } from "../src/settings.js";
+import { SAMPLES } from "../src/settings.js";
 
 const HELP = `pr-merge-gate: a local, read-only merge gate for AI-generated pull requests
 
@@ -18,7 +18,7 @@ serve   opens the gate on http://127.0.0.1:<port>. Pick repos and press Scan on 
 scan    the same scan from the terminal, for scripts and cron.
         --repo      a repository to scan (repeatable)
         --search    also scan PRs a GitHub search finds (repeatable)
-        --sample    scan the public sample repos instead
+        --sample    scan the default public samples instead (pick others on the page)
         --max       open PRs to look at per repo or search, most recently updated first (default 50)
         --all       score every open PR, not only AI-written ones
         --claude-code  also score with Claude through your Claude Code sign-in (no API key; uses your plan's usage)
@@ -51,7 +51,7 @@ if (values.help || !cmd) { console.log(HELP); process.exit(values.help ? 0 : 1);
 try {
   const config = loadConfig(values.config);
   if (cmd === "scan") {
-    if (values.sample) { config.repos = SAMPLE.repos; config.search = SAMPLE.search; }
+    if (values.sample) { config.repos = []; config.search = SAMPLES.filter(x => x.on).map(x => x.query); }
     if (values.repo) config.repos = values.repo;
     if (values.search) config.search = values.search;
     if (values.max) config.maxPerRepo = Number(values.max);

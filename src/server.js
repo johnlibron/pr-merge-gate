@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize, extname } from "node:path";
 import { runScan } from "./run-scan.js";
-import { SAMPLE, cleanSettings, loadSettings, saveSettings, sourcesFor } from "./settings.js";
+import { SAMPLES, cleanSettings, loadSettings, saveSettings, sourcesFor } from "./settings.js";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml" };
@@ -92,7 +92,7 @@ export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, 
         if (!existsSync(dataFile)) return json(404, { error: "No scan yet." });
         return send(200, await readFile(dataFile, "utf8"));
       }
-      if (url.pathname === "/api/settings") return json(200, { settings, sample: SAMPLE });
+      if (url.pathname === "/api/settings") return json(200, { settings, samples: SAMPLES });
       if (url.pathname === "/api/status") return json(200, status);
       if (url.pathname === "/api/labels") return json(200, labels);
       if (url.pathname === "/lib/gate.js") return send(200, await readFile(join(ROOT, "src/gate.js")), TYPES[".js"]);

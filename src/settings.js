@@ -1,14 +1,23 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const SAMPLE = {
-  repos: [],
-  search: [
-    "repo:dotnet/runtime author:app/copilot-swe-agent",
-    "repo:microsoft/vscode \"Generated with Claude Code\"",
-  ],
-  note: "Public sample: Copilot coding-agent PRs in dotnet/runtime and Claude Code PRs in microsoft/vscode.",
-};
+const copilot = repo => `repo:${repo} author:app/copilot-swe-agent`;
+const claude = repo => `repo:${repo} "Generated with Claude Code"`;
+
+export const SAMPLES = [
+  { id: "dotnet-runtime-copilot", repo: "dotnet/runtime", agent: "Copilot coding agent", query: copilot("dotnet/runtime"), on: true },
+  { id: "vscode-claude", repo: "microsoft/vscode", agent: "Claude Code", query: claude("microsoft/vscode"), on: true },
+  { id: "vscode-copilot", repo: "microsoft/vscode", agent: "Copilot coding agent", query: copilot("microsoft/vscode") },
+  { id: "aspnetcore-copilot", repo: "dotnet/aspnetcore", agent: "Copilot coding agent", query: copilot("dotnet/aspnetcore") },
+  { id: "azure-python-copilot", repo: "Azure/azure-sdk-for-python", agent: "Copilot coding agent", query: copilot("Azure/azure-sdk-for-python") },
+  { id: "posthog-claude", repo: "PostHog/posthog", agent: "Claude Code", query: claude("PostHog/posthog") },
+  { id: "pydantic-ai-claude", repo: "pydantic/pydantic-ai", agent: "Claude Code", query: claude("pydantic/pydantic-ai") },
+  { id: "sentry-claude", repo: "getsentry/sentry", agent: "Claude Code", query: claude("getsentry/sentry") },
+  { id: "nextjs-claude", repo: "vercel/next.js", agent: "Claude Code", query: claude("vercel/next.js") },
+  { id: "claude-code-claude", repo: "anthropics/claude-code", agent: "Claude Code", query: claude("anthropics/claude-code") },
+];
+const SAMPLE_IDS = new Set(SAMPLES.map(x => x.id));
+const DEFAULT_SAMPLES = SAMPLES.filter(x => x.on).map(x => x.id);
 
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
@@ -25,12 +34,14 @@ export function cleanSettings(input, fallback = {}) {
     search,
     aiOnly: s.aiOnly !== false,
     scorer: ["heuristic", "claude-code", "api"].includes(s.scorer) ? s.scorer : s.llm === true ? "api" : "heuristic",
+    samples: Array.isArray(s.samples) && s.samples.some(id => SAMPLE_IDS.has(id)) ? s.samples.filter(id => SAMPLE_IDS.has(id)) : DEFAULT_SAMPLES,
     maxPerRepo: Math.max(1, Math.min(500, Math.round(Number(s.maxPerRepo) || 50))),
   };
 }
 
 export function sourcesFor(settings) {
-  return settings.mode === "sample" ? { repos: SAMPLE.repos, search: SAMPLE.search } : { repos: settings.repos, search: settings.search };
+  if (settings.mode === "sample") return { repos: [], search: SAMPLES.filter(x => settings.samples.includes(x.id)).map(x => x.query) };
+  return { repos: settings.repos, search: settings.search };
 }
 
 export function loadSettings(file, config) {

@@ -124,3 +124,30 @@ h2.gap { margin-top: 16px; }
 .cm td.diag { background: var(--accent-soft); font-weight: 700; }
 .q { display: grid; gap: 10px; }
 .q > div { border-left: 3px solid var(--line); padding-left: 10px; }
+.samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; margin: 4px 0 8px; }
+.samples .check { margin: 0; }
+.howto > summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; list-style: none; }
+.howto > summary::-webkit-details-marker { display: none; }
+.howto > summary::before { content: "▸"; color: var(--muted); }
+.howto[open] > summary::before { content: "▾"; }
+.howto > summary h2 { margin: 0; }
+.howto h3.gap { margin-top: 18px; }
+.flow { list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; padding: 0; margin: 14px 0 0; }
+.flow li { counter-increment: step; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 4px; align-content: start; font-size: 0.86rem; position: relative; }
+.flow li > b::before { content: counter(step) ". "; color: var(--accent); }
+.flow li span { color: var(--muted); }
+.rulegrid { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.rulebox { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+table.rules { min-width: 0; width: 100%; margin-top: 6px; }
+table.rules td { padding: 3px 6px; font-size: 0.84rem; vertical-align: top; border-bottom: 1px solid var(--line); }
+table.rules td:first-child { width: 4.5em; text-align: right; color: var(--accent); }
+.order { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+table.cmp { min-width: 680px; }
+table.cmp th, table.cmp td { font-size: 0.86rem; vertical-align: top; }
+table.cmp tbody th { text-transform: none; letter-spacing: 0; font-size: 0.86rem; color: var(--ink); }
+.bd { display: grid; gap: 8px; margin-bottom: 12px; }
+.bd ul { margin: 2px 0; padding-left: 0; list-style: none; font-size: 0.84rem; }
+.bd li span { display: inline-block; width: 3.6em; color: var(--accent); }
+.bdtotal { font-size: 0.82rem; }
+.bdtotal .over { color: var(--block); font-weight: 700; }
+.bdtotal .under { color: var(--muted); }
