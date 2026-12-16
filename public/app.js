@@ -202,7 +202,7 @@ function render() {
   const head = `
   <header>
     <div>
-      <h1>AI PR Merge Gate</h1>
+      <h1>PR Merge Gate</h1>
       <p class="sub">Open pull requests written by AI agents, each sorted into a lane: <b>destructive</b> (does it write production data), <b>needs human</b> (does a person have to decide or run something) and <b>risk</b> (0 low to 2 high), after GitHub's own blockers. Nothing here merges, approves or comments.</p>
     </div>
     <div class="meta"><span class="ro">Read-only</span>${DATA ? `<br>scorer: ${esc(DATA.scorer)}` : ""}</div>

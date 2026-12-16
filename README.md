@@ -16,6 +16,20 @@ The checks run top to bottom and the first lane that matches wins. Each row list
 
 **Nothing here merges, approves, comments or writes to GitHub.** The GitHub client only sends `GET` requests.
 
+## What it is for
+
+AI coding agents open pull requests faster than people can review them, and their descriptions often say a change is safe when the diff says otherwise. This tool is the first pass before review. It answers: which of these PRs can a normal reviewer take, and which need someone senior, someone to make a decision, or someone to run something on production by hand?
+
+A typical day:
+
+1. Run `npm start` and open the page. Your repos are already listed from last time.
+2. Press **Scan now**. It reads the open PRs, keeps the AI-written ones, and sorts them into lanes.
+3. Work from the bottom up. **Safe to merge** PRs go to any reviewer. **Senior review** PRs go to someone who knows that area. **Needs human** and **Destructive** PRs go to whoever owns the decision or the production run. **Blocked** PRs go back to the agent or the author.
+4. Open a row to see why it landed there: every rule that fired, the code signals with the lines that triggered them, and Claude's reasons if Claude scored it.
+5. Move the sliders if a lane is too strict or too loose for your team. The page remembers them.
+
+It does not replace review. It decides who reviews a PR and how carefully. Merging stays with people.
+
 ## Quick start
 
 ```bash
@@ -92,6 +106,24 @@ A code backstop also sends a PR to Destructive when it adds a one-off task that 
 ### Claude settings
 
 The default model is `claude-opus-5-5` at `low` effort. The API option also turns on the API's server-side refusal fallback. You can change `engine`, `model`, `effort`, `runs`, `concurrency` and `maxDiffChars` under `llm` in `gate.config.json`. With `runs` above 1, each run lists the answer options in a different order and the page shows the average, which cancels any lean toward the first option. When a diff is larger than `maxDiffChars`, the remaining patches are left out but their file names are still sent, and the page marks the PR.
+
+## How it was built
+
+This started as a merge-gate prototype for one team's PR tracker. It had the five lanes, three guardrail questions, threshold sliders and a code backstop, but it only worked on that tracker's data. This repo is the general version for any GitHub repo. It was built with [Claude Code](https://claude.com/claude-code), in this order:
+
+1. **Lane logic first.** `src/gate.js` is a pure function from a scored PR and the thresholds to a lane and its reasons. The server and the page both load the same file, so moving a slider re-sorts instantly and gives the same answer as the scan.
+2. **Detection and signals.** `src/ai-detect.js` decides whether an AI wrote a PR, from five kinds of evidence. `src/signals.js` reads the diff for risky patterns. Both run on plain JSON, so they were built and tested against saved PRs (`test/fixtures/prs.json`) before touching the network.
+3. **Scoring.** `src/heuristic.js` is a transparent, weighted rule set, so the tool is useful with no AI at all. The two Claude scorers (`src/claude-scorer.js`) send the same prompt and JSON schema. They treat the PR as data, are told to trust the diff over the description, and fall back to the heuristic on any error.
+4. **GitHub, read-only.** `src/github.js` can only send `GET`. `src/collect.js` lists the newest open PRs and checks each one cheaply (author, body, branch and labels from the list, then commits only if needed). It does the full fetch (files, reviews, CI) only for the PRs it keeps.
+5. **A local page.** `src/server.js` serves a page with no build step (`public/`) on `127.0.0.1` only. It refuses other `Host` headers, and only accepts same-origin JSON `POST`s for settings and scans, so another website can't start a scan. All PR text is escaped before it reaches the page.
+6. **Checked against real repos.** Thresholds and patterns were tuned on the fixtures, then checked on live public repos with many AI-agent PRs (the **Public sample**).
+
+Design choices worth keeping:
+
+- **Read-only by construction**, not by promise: there is no code path that writes to GitHub.
+- **Works without AI.** The built-in rules are the default, and Claude only adds to them.
+- **Every verdict explains itself.** Each lane comes with the rules that put it there.
+- **No framework or build.** Node 20+, plain ES modules, one dependency (`@anthropic-ai/sdk`, used only by the API scorer).
 
 ## Tests
 
