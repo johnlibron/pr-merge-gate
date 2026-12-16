@@ -3,12 +3,12 @@ import { computeSignals } from "./signals.js";
 import { heuristicScore } from "./heuristic.js";
 import { reviewState } from "./gate.js";
 import { QUESTIONS, cleanBody } from "./questions.js";
+import { pool } from "./github.js";
 
 export async function scorePullRequests(raw, config, { llmScorer = null, log = () => {} } = {}) {
-  const prs = [];
-  for (const pr of raw) {
+  const todo = raw.filter(pr => !config.aiOnly || detectAi(pr, config.detect).isAi);
+  const prs = await pool(todo, llmScorer ? config.llm.concurrency || 3 : 1, async pr => {
     const ai = detectAi(pr, config.detect);
-    if (config.aiOnly && !ai.isAi) continue;
     const sig = computeSignals(pr);
     const heuristic = heuristicScore(pr, sig);
     let llm = null, llmError = null;
@@ -22,7 +22,7 @@ export async function scorePullRequests(raw, config, { llmScorer = null, log = (
         log(`  ${pr.key}: LLM scoring failed, using heuristic (${e.message})`);
       }
     }
-    prs.push({
+    const row = {
       key: pr.key || `${pr.repo.split("/")[1]}#${pr.number}`,
       repo: pr.repo,
       number: pr.number,
@@ -49,9 +49,10 @@ export async function scorePullRequests(raw, config, { llmScorer = null, log = (
       llm_error: llmError,
       scores: llm || heuristic,
       body: cleanBody(pr.body),
-    });
-    log(`  scored ${prs[prs.length - 1].key}`);
-  }
+    };
+    log(`  scored ${row.key}`);
+    return row;
+  });
   return prs;
 }
 
@@ -59,7 +60,7 @@ export function buildReport(prs, config, meta = {}) {
   return {
     generated_at: new Date().toISOString(),
     source: meta.source || "github",
-    scorer: config.llm.enabled ? `claude:${config.llm.model} (effort ${config.llm.effort}, ${config.llm.runs} run${config.llm.runs > 1 ? "s" : ""}) + heuristic fallback` : "heuristic",
+    scorer: config.llm.enabled ? `${config.llm.engine === "api" ? "Claude API" : "Claude Code"} ${config.llm.model} (effort ${config.llm.effort}, ${config.llm.runs} run${config.llm.runs > 1 ? "s" : ""}) + heuristic fallback` : "heuristic",
     ai_only: config.aiOnly,
     scanned: meta.scanned ?? prs.length,
     thresholds: config.thresholds,

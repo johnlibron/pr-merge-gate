@@ -86,3 +86,28 @@ details pre { white-space: pre-wrap; font: 0.74rem/1.45 var(--f-mono); backgroun
 .empty { padding: 24px; text-align: center; color: var(--muted); }
 .error { border-left: 4px solid var(--block); background: var(--block-soft); padding: 12px 16px; border-radius: 0 6px 6px 0; }
 .warn { color: var(--human); }
+.srchead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.srchead h2 { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { font: inherit; font-size: 0.85rem; padding: 4px 12px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--surface); font-weight: 600; }
+.srcgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px 20px; }
+.srcgrid label, .srcopts > label:first-child { display: grid; gap: 4px; font-weight: 600; font-size: 0.9rem; }
+.srcgrid small, .srcopts small { font-weight: 400; color: var(--muted); }
+.srcgrid textarea { font: 0.85rem/1.5 var(--f-mono); padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); resize: vertical; }
+.srcopts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 12px; }
+.srcopts > label:first-child { display: flex; align-items: center; gap: 8px; }
+.srcopts input[type=number] { width: 5.5em; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+.srcopts .check { margin: 0; align-items: center; }
+.srcopts .check input { margin-top: 0; }
+button.primary { font: inherit; font-weight: 600; padding: 6px 16px; border: 0; border-radius: 4px; background: var(--accent); color: var(--surface); cursor: pointer; }
+button.primary:disabled { opacity: 0.6; cursor: progress; }
+.scanstat { color: var(--muted); font-size: 0.85rem; }
+.scanstat .bad { color: var(--block); }
+.ctl label.check { justify-content: flex-start; font-weight: 600; margin: 0 0 4px; }
+.ctl label.check + small { margin-bottom: 8px; }
+.ctl #reset { margin-top: 6px; }
+.cirev span { display: block; white-space: nowrap; }
+.pick { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.9rem; }
+.pick select { font: inherit; font-weight: 400; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+td { vertical-align: middle; }

@@ -7,9 +7,8 @@
     "pr-merge-gate": "bin/pr-merge-gate.js"
   },
   "scripts": {
+    "start": "node bin/pr-merge-gate.js serve",
     "scan": "node bin/pr-merge-gate.js scan",
-    "serve": "node bin/pr-merge-gate.js serve",
-    "demo": "node bin/pr-merge-gate.js scan --fixtures test/fixtures/demo-prs.json --out data/demo-gate.json && node bin/pr-merge-gate.js serve --fixtures test/fixtures/demo-prs.json --out data/demo-gate.json",
     "test": "node --test test/*.test.js"
   },
   "engines": {

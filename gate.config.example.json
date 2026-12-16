@@ -1,7 +1,8 @@
 {
-  "repos": ["your-org/your-repo"],
+  "repos": [],
   "search": [],
   "aiOnly": true,
+  "maxPerRepo": 50,
   "concurrency": 4,
   "detect": {
     "authors": [
@@ -33,6 +34,8 @@
   },
   "llm": {
     "enabled": false,
+    "engine": "claude-code",
+    "concurrency": 3,
     "model": "claude-opus-5-5",
     "effort": "low",
     "runs": 1,

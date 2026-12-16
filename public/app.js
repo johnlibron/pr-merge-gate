@@ -8,8 +8,8 @@ const STORE = "pr-merge-gate:thresholds";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = u => (/^https:\/\//.test(u || "") ? esc(u) : "#");
 
-let DATA = null;
-const state = { t: null, lane: null, q: "", repo: "all", author: "all", aiSource: "all", sort: { k: "lane", dir: 1 }, open: null, scanning: false, error: null };
+let DATA = null, SETTINGS = null, SAMPLE = null, STATUS = { running: false };
+const state = { t: null, lane: null, q: "", repo: "all", author: "all", aiSource: "all", sort: { k: "lane", dir: 1 }, open: null, error: null };
 
 function loadThresholds(fromReport) {
   try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) return { ...DEFAULT_THRESHOLDS, ...fromReport, ...s }; } catch {}
@@ -17,12 +17,102 @@ function loadThresholds(fromReport) {
 }
 const saveThresholds = () => localStorage.setItem(STORE, JSON.stringify(state.t));
 
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const out = await res.json();
+  if (!res.ok && res.status !== 404) throw new Error(out.error || res.statusText);
+  return res.ok ? out : null;
+}
+
 async function load() {
-  const res = await fetch("/api/gate");
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || res.statusText);
-  DATA = body;
-  state.t ||= loadThresholds(DATA.thresholds);
+  const [gate, s, st] = await Promise.all([api("/api/gate"), api("/api/settings"), api("/api/status")]);
+  DATA = gate; SETTINGS = s.settings; SAMPLE = s.sample; STATUS = st;
+  if (DATA) state.t ||= loadThresholds(DATA.thresholds);
+}
+
+const ago = iso => {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+
+function sourcesPanel() {
+  const s = SETTINGS, sample = s.mode === "sample";
+  return `
+    <div class="srchead">
+      <h2>What to scan</h2>
+      <div class="seg" role="group" aria-label="Source">
+        <button type="button" data-mode="mine" aria-pressed="${!sample}">My repos</button>
+        <button type="button" data-mode="sample" aria-pressed="${sample}">Public sample</button>
+      </div>
+    </div>
+    ${sample ? `
+      <p class="sub">${esc(SAMPLE.note)} Use it to try the gate. Your own list is kept.</p>
+      <ul class="files">${SAMPLE.search.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : `
+      <div class="srcgrid">
+        <label>Repositories, one per line <small>owner/name or a github.com link</small>
+          <textarea id="s-repos" rows="4" spellcheck="false" placeholder="your-org/api&#10;your-org/web">${esc(s.repos.join("\n"))}</textarea></label>
+        <label>GitHub searches, optional <small>e.g. org:your-org author:app/copilot-swe-agent</small>
+          <textarea id="s-search" rows="4" spellcheck="false" placeholder="org:your-org">${esc(s.search.join("\n"))}</textarea></label>
+      </div>`}
+    <div class="srcopts">
+      <label>Open PRs per repo or search <input id="s-max" type="number" min="1" max="500" value="${s.maxPerRepo}"></label>
+      <label class="check"><input id="s-ai" type="checkbox" ${s.aiOnly ? "checked" : ""}>AI-written PRs only</label>
+      <label class="pick">Scores
+        <select id="s-scorer">
+          <option value="heuristic"${s.scorer === "heuristic" ? " selected" : ""}>Built-in rules (free, instant)</option>
+          <option value="claude-code"${s.scorer === "claude-code" ? " selected" : ""}>Claude, via your Claude Code sign-in</option>
+          <option value="api"${s.scorer === "api" ? " selected" : ""}>Claude API (billed per PR)</option>
+        </select></label>
+      <button class="primary" id="scan" ${STATUS.running ? "disabled" : ""}>${STATUS.running ? "Scanning…" : "Scan now"}</button>
+      <span id="scanstat" class="scanstat">${scanText()}</span>
+    </div>`;
+}
+
+function scanText() {
+  if (STATUS.running) return esc(STATUS.text || "Scanning…");
+  if (STATUS.phase === "error") return `<span class="bad">Scan failed: ${esc(STATUS.error)}</span>`;
+  if (DATA) return `Last scan ${esc(ago(DATA.generated_at))}: ${DATA.prs.length} ${DATA.ai_only ? "AI-written" : ""} of ${DATA.scanned} open PRs (${esc(DATA.source)})`;
+  return "No scan yet.";
+}
+
+function readSourceForm() {
+  const v = id => document.getElementById(id);
+  const out = { mode: SETTINGS.mode, maxPerRepo: +v("s-max").value, aiOnly: v("s-ai").checked, scorer: v("s-scorer").value };
+  if (v("s-repos")) { out.repos = v("s-repos").value; out.search = v("s-search").value; }
+  return out;
+}
+
+const redrawSources = () => { document.getElementById("src").innerHTML = sourcesPanel(); };
+
+async function saveSources(patch = {}) {
+  const r = await api("/api/settings", { ...readSourceForm(), ...patch });
+  SETTINGS = r.settings;
+}
+
+async function startScan() {
+  state.error = null;
+  try {
+    const r = await api("/api/scan", readSourceForm());
+    SETTINGS = r.settings; STATUS = r.status;
+  } catch (err) {
+    STATUS = { running: false, phase: "error", error: err.message };
+    document.getElementById("scanstat").innerHTML = scanText();
+    return;
+  }
+  redrawSources();
+  if (STATUS.running) poll();
+}
+
+async function poll() {
+  while (true) {
+    await new Promise(r => setTimeout(r, 1000));
+    STATUS = await api("/api/status");
+    if (!STATUS.running) break;
+    const el = document.getElementById("scanstat");
+    if (el) el.innerHTML = scanText();
+  }
+  if (STATUS.phase === "done") { DATA = await api("/api/gate"); if (DATA) state.t ||= loadThresholds(DATA.thresholds); }
+  render();
 }
 
 function meter(value, max, cut, color) {
@@ -32,7 +122,7 @@ function meter(value, max, cut, color) {
 
 function detail(pr, d) {
   const s = pr.scores, h = pr.heuristic;
-  const runs = x => (x.runs ? x.runs.join(" · ") + " → " : "");
+  const runs = x => (x.runs && x.runs.length > 1 ? x.runs.join(" · ") + " → " : "");
   const ev = Object.entries(pr.signal_evidence || {}).map(([k, v]) => `<li><b class="mono">${esc(k)}</b>: ${esc(v.slice(0, 3).join(" | "))}${v.length > 3 ? ` (+${v.length - 3})` : ""}</li>`).join("");
   return `<tr class="detail"><td colspan="8"><div class="dgrid">
     <div>
@@ -44,6 +134,7 @@ function detail(pr, d) {
         <dt>needs_human</dt><dd>${runs(s.needs_human)}${s.needs_human.p}</dd>
         <dt>risk</dt><dd>${runs(s.risk)}${s.risk.score} (${esc(s.risk.level)})</dd>
       </dl>
+      ${s.destructive.why ? `<h3>Claude's reasons</h3><ul class="reasons"><li><b class="mono">destructive</b> ${esc(s.destructive.why)}</li><li><b class="mono">needs_human</b> ${esc(s.needs_human.why)}</li><li><b class="mono">risk</b> ${esc(s.risk.why)}</li></ul>` : ""}
       ${pr.llm ? `<h3>Heuristic, for comparison</h3><dl class="kv mono"><dt>destructive</dt><dd>${h.destructive.p}</dd><dt>needs_human</dt><dd>${h.needs_human.p}</dd><dt>risk</dt><dd>${h.risk.score}</dd></dl>` : ""}
       ${pr.llm_error ? `<p class="warn">Claude scoring failed, so the heuristic was used: ${esc(pr.llm_error)}</p>` : ""}
       ${pr.llm && pr.llm.diff_truncated ? `<p class="warn">The diff was larger than the LLM budget; some patches were left out of its view.</p>` : ""}
@@ -108,26 +199,19 @@ function redrawBody() {
 }
 
 function render() {
-  if (state.error && !DATA) {
-    app.innerHTML = `<header><div><h1>AI PR Merge Gate</h1></div></header><div class="error">${esc(state.error)}</div>`;
-    return;
-  }
-  const { t, counts, shown, scoped, repos, authors, sources, arrow, opt, backstopOnly } = view();
-  app.innerHTML = `
+  const head = `
   <header>
     <div>
       <h1>AI PR Merge Gate</h1>
-      <p class="sub">Every open pull request written by an AI agent, sorted into a lane: <b>destructive</b> (does it write production data), <b>needs human</b> (does a person have to decide or run something) and <b>risk</b> (0 low to 2 high), after GitHub's own blockers. Move the cuts to see which PRs change lanes. Nothing here merges, approves or comments.</p>
+      <p class="sub">Open pull requests written by AI agents, each sorted into a lane: <b>destructive</b> (does it write production data), <b>needs human</b> (does a person have to decide or run something) and <b>risk</b> (0 low to 2 high), after GitHub's own blockers. Nothing here merges, approves or comments.</p>
     </div>
-    <div class="meta">
-      <span class="ro">Read-only</span><br>
-      scanned ${esc(DATA.generated_at.replace("T", " ").slice(0, 16))} UTC<br>
-      scorer: ${esc(DATA.scorer)}<br>
-      ${DATA.prs.length} ${DATA.ai_only ? "AI-written" : ""} of ${DATA.scanned} open PRs · ${esc(DATA.source)}<br>
-      ${DATA.can_rescan ? `<button class="plain" id="rescan" ${state.scanning ? "disabled" : ""}>${state.scanning ? "Scanning…" : "Rescan"}</button>` : ""}
-    </div>
+    <div class="meta"><span class="ro">Read-only</span>${DATA ? `<br>scorer: ${esc(DATA.scorer)}` : ""}</div>
   </header>
   ${state.error ? `<div class="error">${esc(state.error)}</div>` : ""}
+  <section class="panel" id="src" aria-label="What to scan">${SETTINGS ? sourcesPanel() : ""}</section>`;
+  if (!DATA) { app.innerHTML = head + (SETTINGS ? `<p class="empty">Add your repos above, or switch to Public sample, then press Scan now.</p>` : ""); return; }
+  const { t, counts, shown, scoped, repos, authors, sources, arrow, opt, backstopOnly } = view();
+  app.innerHTML = `${head}
 
   <section class="panel controls" aria-label="Thresholds">
     <div class="ctl"><label for="td">destructive cut <span id="td-v">${t.destructive.toFixed(2)}</span></label>
@@ -140,9 +224,9 @@ function render() {
       <input id="tr" type="range" min="0.2" max="2" step="0.1" value="${t.risk}">
       <small>Expected level on low=0, medium=1, high=2. At or above needs a senior reviewer.</small></div>
     <div class="ctl">
-      <label class="check" for="bs"><input id="bs" type="checkbox" ${t.backstop ? "checked" : ""}><span style="font-family:var(--f-body);color:var(--ink)">Code backstop for destructive</span></label>
+      <label class="check" for="bs"><input id="bs" type="checkbox" ${t.backstop ? "checked" : ""}>Code backstop for destructive</label>
       <small>Also gate one-off tasks that write records, and destructive schema changes, even under the cut. Catches <span id="bs-n">${backstopOnly} PR${backstopOnly === 1 ? "" : "s"}</span> now.</small>
-      <label class="check" for="rc"><input id="rc" type="checkbox" ${t.requireCi ? "checked" : ""}><span style="font-family:var(--f-body);color:var(--ink)">Block PRs with no CI result</span></label>
+      <label class="check" for="rc"><input id="rc" type="checkbox" ${t.requireCi ? "checked" : ""}>Block PRs with no CI result</label>
       <button class="plain" id="reset">Reset to defaults</button>
     </div>
   </section>
@@ -181,7 +265,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
             <td>${meter(pr.scores.destructive.p, 1, t.destructive, "var(--destroy)")}</td>
             <td>${meter(pr.scores.needs_human.p, 1, t.needsHuman, "var(--human)")}</td>
             <td>${meter(pr.scores.risk.score, 2, t.risk, "var(--senior)")}</td>
-            <td class="mono">${esc(pr.ci.state)}<br>${esc(pr.review.state.replace("_", " ").toLowerCase())}</td>
+            <td class="mono cirev"><span>${esc(pr.ci.state)}</span><span>${esc(pr.review.state.replace("_", " ").toLowerCase())}</span></td>
             <td><div class="tags">${pr.signals.map(s => `<span class="tag">${esc(s)}</span>`).join("")}</div></td>
             <td><div class="tags">${[...new Set(pr.ai.evidence.map(e => e.source))].map(s => `<span class="tag ai">${esc(s)}</span>`).join("")}</div></td>
           </tr>
@@ -200,7 +284,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
         <li><b class="c-senior">Senior review</b> when the risk score reaches the cut.</li>
         <li><b class="c-safe">Safe to merge</b> otherwise. An unapproved PR still needs one review.</li>
       </ol>
-      <p class="sub" style="font-size:.88rem">The first matching lane wins; the row lists every reason that fired. CI, reviews and conflicts come from GitHub. Code signals come from the diff. The three scores come from the heuristic, or from Claude when the scan ran with <code>--llm</code>, which reads the description and the diff and is told to trust the diff over the description.</p>
+      <p class="sub" style="font-size:.88rem">The first matching lane wins; the row lists every reason that fired. CI, reviews and conflicts come from GitHub. Code signals come from the diff. The three scores come from the heuristic, or from Claude when a Claude option is picked under <i>Scores</i>. Claude reads the description and the diff and is told to trust the diff over the description.</p>
     </div>
     <div class="panel q">
       <h2>The three questions</h2>
@@ -220,6 +304,7 @@ app.addEventListener("input", e => {
 });
 app.addEventListener("change", e => {
   const id = e.target.id;
+  if (id.startsWith("s-")) { saveSources().catch(err => { STATUS = { phase: "error", error: err.message }; document.getElementById("scanstat").innerHTML = scanText(); }); return; }
   if (id === "bs") update({ backstop: e.target.checked });
   else if (id === "rc") update({ requireCi: e.target.checked });
   else if (id === "repo") { state.repo = e.target.value; redrawBody(); }
@@ -234,16 +319,12 @@ app.addEventListener("click", async e => {
   const sort = e.target.closest("[data-sort]");
   if (sort) { const k = sort.dataset.sort; state.sort = { k, dir: state.sort.k === k ? -state.sort.dir : (k === "lane" || k === "pr" ? 1 : -1) }; return redrawBody(); }
   if (e.target.id === "reset") { localStorage.removeItem(STORE); state.t = { ...DEFAULT_THRESHOLDS, ...DATA.thresholds }; return render(); }
-  if (e.target.id === "rescan") {
-    state.scanning = true; state.error = null; render();
-    try {
-      const res = await fetch("/api/scan", { method: "POST" });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || res.statusText);
-      await load();
-    } catch (err) { state.error = `Rescan failed: ${err.message}`; }
-    state.scanning = false; return render();
+  const mode = e.target.closest("[data-mode]");
+  if (mode && mode.dataset.mode !== SETTINGS.mode) {
+    try { await saveSources({ mode: mode.dataset.mode }); } catch (err) { STATUS = { phase: "error", error: err.message }; }
+    return redrawSources();
   }
+  if (e.target.id === "scan") return startScan();
   const row = e.target.closest("tr.row");
   if (row) toggleRow(row.dataset.key);
 });
@@ -252,4 +333,4 @@ app.addEventListener("keydown", e => {
   if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleRow(row.dataset.key); }
 });
 
-load().then(render, err => { state.error = err.message; render(); });
+load().then(() => { render(); if (STATUS.running) poll(); }, err => { state.error = err.message; render(); });

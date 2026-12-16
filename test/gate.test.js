@@ -11,7 +11,7 @@ import { buildDiff } from "../src/claude-scorer.js";
 import { loadConfig } from "../src/config.js";
 
 const config = loadConfig();
-const fixtures = JSON.parse(readFileSync(new URL("./fixtures/demo-prs.json", import.meta.url)));
+const fixtures = JSON.parse(readFileSync(new URL("./fixtures/prs.json", import.meta.url)));
 const byTitle = t => fixtures.find(p => p.title.startsWith(t));
 
 test("detects AI authorship from author, body, commits, branch and label", () => {
@@ -56,7 +56,7 @@ test("CI state from check runs and statuses", () => {
   assert.equal(ciState([{ name: "t", status: "completed", conclusion: "success" }], [{ context: "x", state: "failure" }]).state, "FAIL");
 });
 
-test("every demo PR lands in the expected lane", async () => {
+test("every fixture PR lands in the expected lane", async () => {
   const prs = await scorePullRequests(fixtures, config);
   const lane = t => decide(prs.find(p => p.title.startsWith(t)), DEFAULT_THRESHOLDS).lane;
   assert.equal(prs.length, 12);

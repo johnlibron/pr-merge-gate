@@ -30,16 +30,16 @@ export function createClient(token) {
     return { data: await res.json(), link: res.headers.get("link") };
   }
 
-  async function paginate(path) {
+  async function paginate(path, max = Infinity) {
     const out = [];
-    let next = path + (path.includes("?") ? "&" : "?") + "per_page=100";
-    while (next) {
+    let next = path + (path.includes("?") ? "&" : "?") + `per_page=${Math.min(100, max)}`;
+    while (next && out.length < max) {
       const { data, link } = await get(next);
       out.push(...(Array.isArray(data) ? data : data.items || data.check_runs || []));
       const m = link && link.match(/<([^>]+)>;\s*rel="next"/);
       next = m ? m[1] : null;
     }
-    return out;
+    return out.slice(0, max);
   }
 
   return { get: async p => (await get(p)).data, paginate };
@@ -71,11 +71,17 @@ async function pool(items, size, fn) {
   return out;
 }
 
-export async function fetchPullRequest(gh, repo, number) {
+export const mapCommits = commits => commits.map(c => ({ sha: c.sha, message: c.commit.message, author: c.author ? c.author.login : c.commit.author.name }));
+
+export async function fetchCommits(gh, repo, number) {
+  return mapCommits(await gh.paginate(`/repos/${repo}/pulls/${number}/commits`, 250));
+}
+
+export async function fetchPullRequest(gh, repo, number, knownCommits = null) {
   const pr = await gh.get(`/repos/${repo}/pulls/${number}`);
   const [files, commits, reviews, checks, status] = await Promise.all([
-    gh.paginate(`/repos/${repo}/pulls/${number}/files`),
-    gh.paginate(`/repos/${repo}/pulls/${number}/commits`),
+    gh.paginate(`/repos/${repo}/pulls/${number}/files`, 1000),
+    knownCommits || fetchCommits(gh, repo, number),
     gh.paginate(`/repos/${repo}/pulls/${number}/reviews`),
     gh.get(`/repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100`).then(d => d.check_runs || []),
     gh.get(`/repos/${repo}/commits/${pr.head.sha}/status`).then(d => d.statuses || []),
@@ -101,33 +107,35 @@ export async function fetchPullRequest(gh, repo, number) {
     created_at: pr.created_at,
     updated_at: pr.updated_at,
     files: files.map(f => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch || "" })),
-    commits: commits.map(c => ({ sha: c.sha, message: c.commit.message, author: c.author ? c.author.login : c.commit.author.name })),
+    commits,
     reviews: reviews.map(r => ({ user: r.user ? r.user.login : "ghost", state: r.state, submitted_at: r.submitted_at })),
     ci: ciState(checks, status),
   };
 }
 
-export async function listOpenPullRequests(gh, { repos = [], search = [] }) {
-  const refs = [];
+const preview = (repo, p) => ({
+  repo,
+  number: p.number,
+  author: p.user ? p.user.login : "ghost",
+  body: p.body || "",
+  labels: (p.labels || []).map(l => (typeof l === "string" ? l : l.name)),
+  head_ref: p.head ? p.head.ref : "",
+});
+
+export async function listOpenPullRequests(gh, { repos = [], search = [], maxPerRepo = 50 }) {
+  const refs = [], seen = new Set();
+  const add = (repo, p) => {
+    const k = `${repo}#${p.number}`;
+    if (!seen.has(k)) { seen.add(k); refs.push(preview(repo, p)); }
+  };
   for (const repo of repos) {
-    const list = await gh.paginate(`/repos/${repo}/pulls?state=open`);
-    list.forEach(p => refs.push({ repo, number: p.number }));
+    (await gh.paginate(`/repos/${repo}/pulls?state=open&sort=updated&direction=desc`, maxPerRepo)).forEach(p => add(repo, p));
   }
   for (const q of search) {
-    const items = await gh.paginate(`/search/issues?q=${encodeURIComponent(q + " is:pr is:open")}`);
-    items.forEach(it => {
-      const repo = it.repository_url.replace(`${API}/repos/`, "");
-      if (!refs.some(r => r.repo === repo && r.number === it.number)) refs.push({ repo, number: it.number });
-    });
+    const items = await gh.paginate(`/search/issues?q=${encodeURIComponent(q + " is:pr is:open")}&sort=updated&order=desc`, maxPerRepo);
+    items.forEach(it => add(it.repository_url.replace(`${API}/repos/`, ""), it));
   }
   return refs;
 }
 
-export async function fetchAll(gh, refs, concurrency = 4, onProgress = () => {}) {
-  let done = 0;
-  return pool(refs, concurrency, async ref => {
-    const pr = await fetchPullRequest(gh, ref.repo, ref.number);
-    onProgress(++done, refs.length, pr.key);
-    return pr;
-  });
-}
+export { pool };

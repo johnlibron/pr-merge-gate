@@ -1,0 +1,94 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cleanSettings } from "../src/settings.js";
+import { collectPullRequests } from "../src/collect.js";
+import { startServer } from "../src/server.js";
+import { loadConfig } from "../src/config.js";
+
+const config = loadConfig();
+
+test("settings accept owner/name or github links, dedupe, and reject junk", () => {
+  const s = cleanSettings({ repos: "acme/api\nhttps://github.com/acme/web/\nacme/api", maxPerRepo: 9999 });
+  assert.deepEqual(s.repos, ["acme/api", "acme/web"]);
+  assert.equal(s.maxPerRepo, 500);
+  assert.equal(s.mode, "mine");
+  assert.throws(() => cleanSettings({ repos: "not a repo" }), /Not a repo/);
+});
+
+function fakeGitHub() {
+  const calls = [];
+  const pr = (n, login, ref) => ({ number: n, user: { login }, body: "", labels: [], head: { ref } });
+  const full = n => ({ number: n, html_url: `https://github.com/acme/api/pull/${n}`, title: `PR ${n}`, body: "", user: { login: n === 1 ? "Copilot" : "dev", type: "User" }, draft: false, labels: [], head: { ref: "x", sha: `sha${n}` }, base: { ref: "main" }, additions: 1, deletions: 0, changed_files: 1 });
+  const commit = msg => ({ sha: "c", commit: { message: msg, author: { name: "dev" } }, author: null });
+  return {
+    calls,
+    get: async p => { calls.push(`GET ${p}`); if (/check-runs/.test(p)) return { check_runs: [] }; if (/\/status$/.test(p)) return { statuses: [] }; return full(Number(p.match(/pulls\/(\d+)/)[1])); },
+    paginate: async (p, max) => {
+      calls.push(`LIST ${p}`);
+      if (/\/pulls\?state=open/.test(p)) return [pr(1, "Copilot", "copilot/fix"), pr(2, "dev", "feat"), pr(3, "dev", "fix")].slice(0, max);
+      if (/pulls\/2\/commits/.test(p)) return [commit("Fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>")];
+      if (/pulls\/3\/commits/.test(p)) return [commit("Hand written")];
+      return [];
+    },
+  };
+}
+
+test("collect keeps AI PRs, checks commits only when needed, and skips the rest cheaply", async () => {
+  const gh = fakeGitHub();
+  const { raw, listed } = await collectPullRequests(gh, { ...config, repos: ["acme/api"], search: [], aiOnly: true, maxPerRepo: 50 });
+  assert.equal(listed, 3);
+  assert.deepEqual(raw.map(p => p.number).sort(), [1, 2]);
+  assert.equal(gh.calls.filter(c => /pulls\/2\/commits/.test(c)).length, 1, "commits fetched once and reused");
+  assert.ok(!gh.calls.some(c => /pulls\/3(\/files|$)/.test(c)), "a human PR never gets a full fetch");
+});
+
+test("server: local-only, same-origin JSON posts, saves settings, runs one scan at a time", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "gate-"));
+  let release, seen;
+  const scan = (cfg, opts) => { seen = cfg; opts.progress({ phase: "checking", text: "Checked 1/2" }); return new Promise(r => { release = r; }); };
+  const server = await startServer({ port: 0, config, dataDir: dir, scan });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, headers = {}) => fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", Origin: base, ...headers }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await post("/api/scan", {}, { Origin: "https://evil.example" })).status, 403);
+    assert.equal((await fetch(base + "/api/scan", { method: "POST", headers: { Origin: base }, body: "{}" })).status, 415);
+    assert.equal((await post("/api/scan", { mode: "mine", repos: "" })).status, 400);
+    assert.equal((await post("/api/settings", { repos: "bad repo" })).status, 400);
+
+    const r = await post("/api/scan", { mode: "mine", repos: "acme/api", maxPerRepo: 20, llm: false });
+    assert.equal(r.status, 202);
+    assert.deepEqual(seen.repos, ["acme/api"]);
+    assert.equal(seen.maxPerRepo, 20);
+    assert.equal((await post("/api/scan", {})).status, 409);
+    assert.equal((await (await fetch(base + "/api/status")).json()).text, "Checked 1/2");
+    release();
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal((await (await fetch(base + "/api/status")).json()).phase, "done");
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).repos, ["acme/api"]);
+
+    await post("/api/settings", { mode: "sample" });
+    await post("/api/scan", {});
+    assert.ok(seen.search.some(q => q.includes("dotnet/runtime")));
+    release();
+  } finally { server.close(); }
+});
+
+test("Claude Code scorer runs the CLI with no tools and reads structured output", async () => {
+  const { createClaudeCodeScorer } = await import("../src/claude-scorer.js");
+  let seenArgs, seenInput;
+  const answer = { destructive: { p_yes: 0.1, why: "a" }, needs_human: { p_yes: 0.2, why: "b" }, risk: { p_low: 0, p_medium: 1, p_high: 0, why: "c" } };
+  const run = async (args, input) => { seenArgs = args; seenInput = input; return JSON.stringify({ subtype: "success", is_error: false, structured_output: answer }); };
+  const score = createClaudeCodeScorer({ ...config.llm, runs: 1 }, run);
+  const pr = { repo: "acme/api", number: 1, author: "x", base_ref: "main", title: "T", body: "", files: [] };
+  const out = await score(pr, { signals: [] });
+  assert.equal(out.risk.score, 1);
+  assert.equal(out.source, "claude-code:claude-opus-5-5");
+  assert.deepEqual(seenArgs.slice(0, 4), ["-p", "--safe-mode", "--tools", ""]);
+  assert.ok(seenArgs.includes("--json-schema"));
+  assert.match(seenInput, /<pull_request repo="acme\/api"/);
+  const bad = createClaudeCodeScorer(config.llm, async () => JSON.stringify({ subtype: "error_max_turns", is_error: true, result: "nope" }));
+  await assert.rejects(bad(pr, { signals: [] }), /claude CLI/);
+});

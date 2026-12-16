@@ -3,36 +3,82 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize, extname } from "node:path";
+import { runScan } from "./run-scan.js";
+import { SAMPLE, cleanSettings, loadSettings, saveSettings, sourcesFor } from "./settings.js";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml" };
 
-export function startServer({ port = 8787, host = "127.0.0.1", dataFile, rescan }) {
-  let scanning = null;
+async function readJson(req) {
+  let body = "";
+  for await (const chunk of req) { body += chunk; if (body.length > 64 * 1024) throw new Error("request too large"); }
+  return body ? JSON.parse(body) : {};
+}
+
+export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, scan = runScan }) {
+  const dataFile = join(dataDir, "gate.json");
+  const settingsFile = join(dataDir, "settings.json");
+  let settings = loadSettings(settingsFile, config);
+  let status = { running: false, phase: "idle", text: "", error: null, started_at: null, finished_at: null };
+
+  function startScan() {
+    const src = sourcesFor(settings);
+    const cfg = {
+      ...config,
+      repos: src.repos,
+      search: src.search,
+      aiOnly: settings.aiOnly,
+      maxPerRepo: settings.maxPerRepo,
+      llm: { ...config.llm, enabled: settings.scorer !== "heuristic", engine: settings.scorer },
+    };
+    status = { running: true, phase: "starting", text: "Starting scan", error: null, started_at: new Date().toISOString(), finished_at: null };
+    scan(cfg, {
+      out: dataFile,
+      label: settings.mode === "sample" ? "public sample" : "your repos",
+      progress: p => { status = { ...status, ...p }; },
+    }).then(
+      () => { status = { ...status, running: false, phase: "done", text: "Scan finished", finished_at: new Date().toISOString() }; },
+      e => { status = { ...status, running: false, phase: "error", error: e.message, finished_at: new Date().toISOString() }; },
+    );
+  }
+
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const send = (code, body, type = "application/json; charset=utf-8") => { res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" }); res.end(body); };
-    if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host || "")) return send(421, JSON.stringify({ error: "local requests only" }));
+    const json = (code, obj) => send(code, JSON.stringify(obj));
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host || "")) return json(421, { error: "local requests only" });
     try {
-      if (url.pathname === "/api/gate" && req.method === "GET") {
-        if (!existsSync(dataFile)) return send(404, JSON.stringify({ error: `No scan yet. Run \`npm run scan\` or press Rescan. (${dataFile})` }));
-        return send(200, JSON.stringify({ ...JSON.parse(await readFile(dataFile, "utf8")), can_rescan: !!rescan }));
+      if (req.method === "POST") {
+        if (!req.headers.origin || new URL(req.headers.origin).host !== req.headers.host) return json(403, { error: "cross-origin request refused" });
+        if (!(req.headers["content-type"] || "").startsWith("application/json")) return json(415, { error: "send JSON" });
+        if (url.pathname === "/api/settings" || url.pathname === "/api/scan") {
+          const input = await readJson(req);
+          if (Object.keys(input).length) { settings = cleanSettings(input, settings); saveSettings(settingsFile, settings); }
+          if (url.pathname === "/api/scan") {
+            if (status.running) return json(409, { error: "A scan is already running." });
+            const src = sourcesFor(settings);
+            if (!src.repos.length && !src.search.length) return json(400, { error: "Add at least one repo (owner/name) before scanning." });
+            startScan();
+            return json(202, { settings, status });
+          }
+          return json(200, { settings });
+        }
+        return json(404, { error: "not found" });
       }
-      if (url.pathname === "/api/scan" && req.method === "POST") {
-        if (!rescan) return send(400, JSON.stringify({ error: "Rescan is off for this server." }));
-        if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(403, JSON.stringify({ error: "cross-origin rescan refused" }));
-        scanning ||= rescan().finally(() => { scanning = null; });
-        await scanning;
-        return send(200, JSON.stringify({ ok: true }));
+      if (req.method !== "GET") return json(405, { error: "method not allowed" });
+      if (url.pathname === "/api/gate") {
+        if (!existsSync(dataFile)) return json(404, { error: "No scan yet." });
+        return send(200, await readFile(dataFile, "utf8"));
       }
-      if (req.method !== "GET") return send(405, JSON.stringify({ error: "read-only" }));
+      if (url.pathname === "/api/settings") return json(200, { settings, sample: SAMPLE });
+      if (url.pathname === "/api/status") return json(200, status);
       if (url.pathname === "/lib/gate.js") return send(200, await readFile(join(ROOT, "src/gate.js")), TYPES[".js"]);
       const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
       const file = normalize(join(ROOT, "public", rel));
       if (!file.startsWith(join(ROOT, "public")) || !existsSync(file)) return send(404, "not found", "text/plain");
       return send(200, await readFile(file), TYPES[extname(file)] || "application/octet-stream");
     } catch (e) {
-      return send(500, JSON.stringify({ error: e.message }));
+      return json(e instanceof SyntaxError || /^Not a repo|too large/.test(e.message) ? 400 : 500, { error: e.message });
     }
   });
   return new Promise(resolve => server.listen(port, host, () => resolve(server)));
