@@ -9,7 +9,7 @@ const HOW = "pr-merge-gate:how";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = u => (/^https:\/\//.test(u || "") ? esc(u) : "#");
 
-let DATA = null, SETTINGS = null, SAMPLES = [], STATUS = { running: false }, LABELS = {};
+let DATA = null, SETTINGS = null, SAMPLES = [], STATUS = { running: false };
 const LEVELS = ["low", "medium", "high"];
 const levelOf = score => LEVELS[Math.max(0, Math.min(2, Math.round(score)))];
 const scorerName = () => (DATA && /Claude/.test(DATA.scorer) ? "Claude" : "the built-in rules");
@@ -29,8 +29,8 @@ async function api(path, body) {
 }
 
 async function load() {
-  const [gate, s, st, lb] = await Promise.all([api("/api/gate"), api("/api/settings"), api("/api/status"), api("/api/labels")]);
-  DATA = gate; SETTINGS = s.settings; SAMPLES = s.samples; STATUS = st; seenFinish = st.finished_at; LABELS = lb || {};
+  const [gate, s, st] = await Promise.all([api("/api/gate"), api("/api/settings"), api("/api/status")]);
+  DATA = gate; SETTINGS = s.settings; SAMPLES = s.samples; STATUS = st; seenFinish = st.finished_at;
   if (DATA) state.t ||= loadThresholds(DATA.thresholds);
 }
 
@@ -69,6 +69,11 @@ function sourcesPanel() {
         </select></label>
       <label class="pick">Scan automatically
         <select id="s-auto">${[[0, "Off"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [120, "Every 2 hours"], [240, "Every 4 hours"], [480, "Every 8 hours"]].map(([m, l]) => `<option value="${m}"${s.autoScanMinutes === m ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="pick">Tracker
+        <select id="s-tracker" title="Who fills the Tracker column">
+          <option value="claude"${s.tracker !== "rules" ? " selected" : ""}>Claude reads each PR (rules if unavailable)</option>
+          <option value="rules"${s.tracker === "rules" ? " selected" : ""}>Built-in rules only (free, instant)</option>
+        </select></label>
       <button class="primary" id="scan" ${STATUS.running ? "disabled" : ""}>${STATUS.running ? "Scanning…" : "Scan now"}</button>
       <span id="scanstat" class="scanstat">${scanText()}</span>
     </div>
@@ -85,7 +90,7 @@ function scanText() {
 
 function readSourceForm() {
   const v = id => document.getElementById(id);
-  const out = { mode: SETTINGS.mode, samples: [...document.querySelectorAll("[data-sample]")].filter(c => c.checked).map(c => c.dataset.sample), maxPerRepo: +v("s-max").value, autoScanMinutes: +v("s-auto").value, aiOnly: v("s-ai").checked, scorer: v("s-scorer").value };
+  const out = { mode: SETTINGS.mode, samples: [...document.querySelectorAll("[data-sample]")].filter(c => c.checked).map(c => c.dataset.sample), maxPerRepo: +v("s-max").value, autoScanMinutes: +v("s-auto").value, tracker: v("s-tracker").value, aiOnly: v("s-ai").checked, scorer: v("s-scorer").value };
   if (!out.samples.length) delete out.samples;
   if (v("s-repos")) { out.repos = v("s-repos").value; out.search = v("s-search").value; }
   return out;
@@ -188,7 +193,7 @@ function howItWorks() {
     ["Claude cannot act", "When Claude scores, it has no tools: it cannot run commands, open files or browse. It only reads the text it is given, and treats that text as information, never as instructions, so a PR cannot talk it into a better score."],
     ["Nothing goes unscored", "If Claude fails or takes too long on a PR, the built-in rules score it instead."],
     ["Safe is not approved", "<b>Safe to merge</b> means nothing worrying was found. Without an approval it still needs one person to review it."],
-    ["You check the tool", "Mark your own risk and hold calls under <b>Your call</b>. The panels at the bottom show how often the tool agrees with you, so you know how far to trust it."],
+    ["A second opinion", "Each PR also gets a <b>Tracker</b> entry: risk, impact, what to do with it and a one-line summary. Claude writes it from its own read of the PR (the built-in rules fill it in when Claude isn't available). The panels at the bottom compare the scores with it, so you know how far to trust them."],
   ];
   const words = [
     ["PR", "pull request: a proposed change to the code"],
@@ -247,16 +252,13 @@ function detail(pr, d) {
   const s = pr.scores, h = pr.heuristic;
   const runs = x => (x.runs && x.runs.length > 1 ? x.runs.join(" · ") + " → " : "");
   const ev = Object.entries(pr.signal_evidence || {}).map(([k, v]) => `<li><b class="mono">${esc(k)}</b>: ${esc(v.slice(0, 3).join(" | "))}${v.length > 3 ? ` (+${v.length - 3})` : ""}</li>`).join("");
-  const lb = LABELS[pr.url] || {};
-  const rb = v => `<button type="button" class="plain${lb.risk === v ? " on" : ""}" data-label-risk="${v}" data-url="${esc(pr.url)}">${v}</button>`;
+  const tk = pr.tracker;
   return `<tr class="detail"><td colspan="9"><div class="dgrid">
     <div>
-      <h3>Your call</h3>
-      <div class="yourcall">
-        <span>Risk</span>${LEVELS.map(rb).join("")}${lb.risk ? `<button type="button" class="plain" data-label-risk="" data-url="${esc(pr.url)}">clear</button>` : ""}
-        <label class="check"><input type="checkbox" data-label-hold data-url="${esc(pr.url)}" ${lb.hold ? "checked" : ""}>Waiting on a decision or manual step</label>
-      </div>
-      <p class="hint">Your labels stay on this machine. The panels under the table compare them with the scores.</p>
+      ${tk ? `<h3>Tracker <span class="muted">(${tk.source === "claude" ? "Claude's read of the PR" : "built-in rules" + (tk.fallback ? ", Claude unavailable" : "")})</span></h3>
+      <dl class="kv"><dt>Next step</dt><dd><span class="mpill m-${esc(tk.merge)}">${esc(tk.merge)}</span> ${esc((DATA.merge_info || {})[tk.merge] || "")}</dd>
+        <dt>Risk</dt><dd>${esc(tk.risk)}</dd><dt>Impact</dt><dd>${esc(tk.impact)}</dd>
+        <dt>What it does</dt><dd>${esc(tk.desc)}</dd>${tk.note ? `<dt>Note</dt><dd>${esc(tk.note)}</dd>` : ""}</dl>` : ""}
       <h3>Why this lane</h3>
       <ul class="reasons">${d.reasons.map(r => `<li><span class="pill p-${r.lane}">${LANE_BY_ID[r.lane].name}</span> ${esc(r.text)}</li>`).join("")}</ul>
       <h3>Scores (${esc(s.source)})</h3>
@@ -402,7 +404,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
         <th><button data-sort="destructive">destructive${arrow("destructive")}</button></th>
         <th><button data-sort="needs_human">needs_human${arrow("needs_human")}</button></th>
         <th><button data-sort="risk">risk${arrow("risk")}</button></th>
-        <th title="CI result on the head commit, then the review state">CI / review</th><th title="Warning signs found in the changed lines. Hover a tag for its meaning; open the row for the exact lines.">Signals</th><th title="person, or the sign that an AI tool wrote it: author, description, commits, branch or label">Written by</th><th title="Your own risk label and hold flag">Your call</th>
+        <th title="CI result on the head commit, then the review state">CI / review</th><th title="Warning signs found in the changed lines. Hover a tag for its meaning; open the row for the exact lines.">Signals</th><th title="person, or the sign that an AI tool wrote it: author, description, commits, branch or label">Written by</th><th title="The tracker's next step, risk and impact for this PR, written by Claude from its own read (or the built-in rules when Claude isn't available)">Tracker</th>
       </tr></thead>
       <tbody>
         ${shown.length ? "" : `<tr><td colspan="9" class="empty">No PRs match these filters.</td></tr>`}
@@ -416,7 +418,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
             <td class="mono cirev"><span>${esc(pr.ci.state)}</span><span>${esc(pr.review.state.replace("_", " ").toLowerCase())}</span></td>
             <td><div class="tags">${pr.signals.map(s => `<span class="tag" title="${esc((DATA.signal_info || {})[s] || "")}">${esc(s)}</span>`).join("")}</div></td>
             <td><div class="tags">${pr.ai.evidence.length ? [...new Set(pr.ai.evidence.map(e => e.source))].map(s => `<span class="tag ai">AI · ${esc(s)}</span>`).join("") : `<span class="tag">person</span>`}</div></td>
-            <td class="mono cirev">${LABELS[pr.url] ? `<span>${esc(LABELS[pr.url].risk ? LABELS[pr.url].risk + " risk" : "–")}</span><span>${LABELS[pr.url].hold ? "hold" : ""}</span>` : `<span class="muted">–</span>`}</td>
+            <td>${pr.tracker ? `<div class="trk" title="${esc(pr.tracker.desc)}"><span class="mpill m-${esc(pr.tracker.merge)}">${esc(pr.tracker.merge)}</span><span class="mono muted">risk ${esc(pr.tracker.risk)} · impact ${esc(pr.tracker.impact)}${pr.tracker.source === "rules" ? " · rules" : ""}</span></div>` : `<span class="muted">–</span>`}</td>
           </tr>
           ${state.open === pr.key ? detail(pr, d) : ""}`).join("")}
       </tbody>
@@ -480,17 +482,18 @@ function matrixTable(m, rowName, colName) {
 
 function qualityPanel(scoped) {
   const prs = scoped.map(r => r.pr);
-  const labelled = prs.filter(p => LABELS[p.url]);
-  const withRisk = labelled.filter(p => LABELS[p.url].risk);
-  const withHold = labelled.filter(p => typeof LABELS[p.url].hold === "boolean" || LABELS[p.url].risk);
+  const tracked = prs.filter(p => p.tracker);
+  const tRisk = p => (p.tracker.risk === "med" ? "medium" : p.tracker.risk);
   const name = scorerName();
   const verdict = (a, n) => (a == null ? "" : n < 10 ? "Too few PRs to trust yet." : a >= 0.75 ? "Useful signal." : a >= 0.65 ? "Weak signal: keep a person in the loop." : "Near chance: don't rely on it alone.");
   const quality = [
     { k: "destructive", label: "one-off tasks that write records, read from the diff", empty: "No PRs in view.", noYes: "None of these PRs is a one-off script that writes records, so there is nothing for the score to pick out. It is measured once a scan finds one.", noNo: "Every PR here is a one-off script that writes records, so there is nothing to compare it with.", ...auc(prs, p => p.scores.destructive.p, p => p.signals.includes("one_off_task") && p.signals.includes("prod_write")) },
-    { k: "needs_human", label: "PRs you marked as waiting on a decision", empty: "Open a few PRs and tick or untick <b>Waiting on a decision or manual step</b> under <b>Your call</b>.", noYes: "None of the PRs you labelled is marked as waiting. Tick <b>Waiting on a decision</b> on one that is.", noNo: "Every PR you labelled is marked as waiting. Label one that isn't.", ...auc(withHold, p => p.scores.needs_human.p, p => !!LABELS[p.url].hold) },
-    { k: "risk", label: "PRs you labelled medium or high risk", empty: "Open a few PRs and pick their risk under <b>Your call</b>.", noYes: "All the PRs you labelled are low risk. Label one medium or high.", noNo: "None of the PRs you labelled is low risk. Label a low-risk one too.", ...auc(withRisk, p => p.scores.risk.score, p => LABELS[p.url].risk !== "low") },
+    { k: "needs_human", label: "PRs the tracker puts on hold", empty: "No tracker entries yet: run a scan.", noYes: "The tracker has no PR on hold here, so there is nothing for the score to pick out.", noNo: "The tracker puts every PR here on hold, so there is nothing to compare with.", ...auc(tracked, p => p.scores.needs_human.p, p => p.tracker.merge === "hold") },
+    { k: "risk", label: "PRs the tracker rates medium or high risk", empty: "No tracker entries yet: run a scan.", noYes: "The tracker rates every PR here low risk, so there is nothing for the score to pick out.", noNo: "The tracker rates no PR here low risk, so there is nothing to compare with.", ...auc(tracked, p => p.scores.risk.score, p => p.tracker.risk !== "low") },
   ];
-  const mine = matrix(withRisk, p => LABELS[p.url].risk, p => levelOf(p.scores.risk.score));
+  const mine = matrix(tracked, tRisk, p => levelOf(p.scores.risk.score));
+  const fromClaude = tracked.filter(p => p.tracker.source === "claude").length;
+  const same = name !== "Claude" && fromClaude === 0;
   const both = prs.filter(p => p.llm);
   const vsRules = matrix(both, p => levelOf(p.heuristic.risk.score), p => levelOf(p.llm.risk.score));
   return `<div class="panel">
@@ -500,22 +503,15 @@ function qualityPanel(scoped) {
         ? `<b>Not measured yet.</b> ${q.n === 0 ? q.empty : q.pos === 0 ? q.noYes : q.noNo}`
         : `<b>${q.auc.toFixed(2)}</b> AUC against ${esc(q.label)} (${q.pos} of ${q.n}). ${verdict(q.auc, q.n)}`}</dd>`).join("")}
     </dl>
-    <p class="hint">Each line needs PRs on both sides, some yes and some no, to measure anything. AUC is the chance that a PR with the label scores higher than one without: 1.0 is perfect, 0.5 is a coin flip. The labels are your calls and a diff-based proxy, not ground truth.</p>
-    <h2 class="gap">${name === "Claude" ? "Claude" : "Built-in rules"} risk vs your risk</h2>
-    ${mine.total ? `${matrixTable(mine, "you", name === "Claude" ? "Claude" : "rules")}
-      <p class="hint num">${name === "Claude" ? "Claude" : "The built-in rules"} agree${name === "Claude" ? "s" : ""} with your label on ${mine.agree} of ${mine.total} labelled PRs in the current filter (${Math.round((100 * mine.agree) / mine.total)}%).</p>`
-      : `<p class="hint">No risk labels yet. Open a PR and pick its risk under <b>Your call</b> to see how often the scores agree with you.</p>`}
+    <p class="hint">Each line needs PRs on both sides, some yes and some no, to measure anything. AUC is the chance that a PR with the label scores higher than one without: 1.0 is perfect, 0.5 is a coin flip. The tracker and the diff signal are a second opinion, not ground truth.</p>
+    <p class="hint">Tracker entries in view: ${fromClaude} from Claude, ${tracked.length - fromClaude} from the built-in rules.${same ? " Both the scores and the tracker come from the built-in rules here, so they agree by design: turn Claude on to get an independent tracker." : ""}</p>
+    <h2 class="gap">${name === "Claude" ? "Claude" : "Built-in rules"} risk vs tracker risk</h2>
+    ${mine.total ? `${matrixTable(mine, "tracker", name === "Claude" ? "Claude" : "rules")}
+      <p class="hint num">${name === "Claude" ? "Claude's scores" : "The built-in rules"} agree with the tracker on ${mine.agree} of ${mine.total} PRs in the current filter (${Math.round((100 * mine.agree) / mine.total)}%). Where they differ, open the row to compare.</p>`
+      : `<p class="hint">No tracker entries yet. Run a scan to fill them in.</p>`}
     ${both.length ? `<h2 class="gap">Claude risk vs built-in rules</h2>${matrixTable(vsRules, "rules", "Claude")}
       <p class="hint num">They agree on ${vsRules.agree} of ${vsRules.total} PRs. Where they differ, open the row: Claude's reasons say what it saw in the diff.</p>` : ""}
   </div>`;
-}
-
-async function saveLabel(patch) {
-  try {
-    const r = await api("/api/labels", patch);
-    if (r.label) LABELS[patch.url] = r.label; else delete LABELS[patch.url];
-  } catch (err) { state.error = `Could not save the label: ${err.message}`; return render(); }
-  redrawBody();
 }
 
 function update(patch) {
@@ -534,7 +530,6 @@ app.addEventListener("input", e => {
 app.addEventListener("change", e => {
   const id = e.target.id;
   if (e.target.hasAttribute("data-sample")) { saveSources().catch(err => { STATUS = { phase: "error", error: err.message }; document.getElementById("scanstat").innerHTML = scanText(); }); return; }
-  if (e.target.hasAttribute("data-label-hold")) return saveLabel({ url: e.target.dataset.url, hold: e.target.checked });
   if (id.startsWith("s-")) { saveSources().catch(err => { STATUS = { phase: "error", error: err.message }; document.getElementById("scanstat").innerHTML = scanText(); }); return; }
   if (id === "bs") update({ backstop: e.target.checked });
   else if (id === "rc") update({ requireCi: e.target.checked });
@@ -559,8 +554,6 @@ app.addEventListener("click", async e => {
     return redrawSources();
   }
   if (e.target.id === "scan") return startScan();
-  const lr = e.target.closest("[data-label-risk]");
-  if (lr) return saveLabel({ url: lr.dataset.url, risk: lr.dataset.labelRisk || null });
   const row = e.target.closest("tr.row");
   if (row) toggleRow(row.dataset.key);
 });

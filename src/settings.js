@@ -40,6 +40,7 @@ export function cleanSettings(input, fallback = {}) {
     scorer: ["heuristic", "claude-code", "api"].includes(s.scorer) ? s.scorer : s.llm === true ? "api" : "heuristic",
     samples: Array.isArray(s.samples) && s.samples.some(id => SAMPLE_IDS.has(id)) ? s.samples.filter(id => SAMPLE_IDS.has(id)) : DEFAULT_SAMPLES,
     maxPerRepo: Math.max(1, Math.min(500, Math.round(Number(s.maxPerRepo) || 50))),
+    tracker: s.tracker === "rules" ? "rules" : "claude",
     autoScanMinutes: AUTO_MINUTES.includes(Number(s.autoScanMinutes)) ? Number(s.autoScanMinutes) : 0,
   };
 }

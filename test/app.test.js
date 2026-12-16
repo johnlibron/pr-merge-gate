@@ -66,7 +66,7 @@ test("unchanged PRs reuse the last fetch and only refresh CI; changed or stale o
   assert.equal(third.fetched, 3, "entries older than 6 hours are refreshed, so conflict state can't go stale");
 });
 
-test("server: local-only, same-origin JSON posts, saves settings and labels, runs one scan at a time", async () => {
+test("server: local-only, same-origin JSON posts, saves settings, runs one scan at a time", async () => {
   const dir = mkdtempSync(join(tmpdir(), "gate-"));
   let release, seen;
   const scan = (cfg, opts) => { seen = cfg; opts.progress({ phase: "checking", text: "Checked 1/2" }); return new Promise(r => { release = r; }); };
@@ -89,14 +89,6 @@ test("server: local-only, same-origin JSON posts, saves settings and labels, run
     await new Promise(r => setTimeout(r, 10));
     assert.equal((await (await fetch(base + "/api/status")).json()).phase, "done");
     assert.deepEqual(JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).repos, ["acme/api"]);
-
-    const pr = "https://github.com/acme/api/pull/7";
-    assert.equal((await post("/api/labels", { url: "https://evil.example/x", risk: "low" })).status, 400);
-    assert.equal((await post("/api/labels", { url: pr, risk: "huge" })).status, 400);
-    assert.equal((await (await post("/api/labels", { url: pr, risk: "medium", hold: true })).json()).label.risk, "medium");
-    assert.equal((await (await fetch(base + "/api/labels")).json())[pr].hold, true);
-    await post("/api/labels", { url: pr, risk: null, hold: null });
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, "labels.json"), "utf8")), {});
 
     await post("/api/settings", { mode: "sample" });
     await post("/api/scan", {});

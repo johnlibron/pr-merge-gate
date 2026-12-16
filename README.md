@@ -31,7 +31,7 @@ Repeat scans are fast: a PR that hasn't changed since the last scan (same `updat
 3. Work from the bottom up. **Safe to merge** PRs go to any reviewer. **Senior review** PRs go to someone who knows that area. **Needs human** and **Destructive** PRs go to whoever owns the decision or the production run. **Blocked** PRs go back to the agent or the author.
 4. Open a row to see why it landed there: every rule that fired, the code signals with the lines that triggered them, and Claude's reasons if Claude scored it.
 5. Move the sliders if a lane is too strict or too loose for your team. The page remembers them.
-6. Under **Your call** in a PR's row, record your own risk level (low, medium, high) and whether it's waiting on a decision. The labels stay on this machine (`data/labels.json`) and feed the panels below the table.
+6. The **Tracker** column fills itself on every scan: a next step (ready, review, hold, fix, close or draft), risk and impact (low, med, high), and a one-line summary in plain words. Open a row for the full entry.
 
 It does not replace review. It decides who reviews a PR and how carefully. Merging stays with people.
 
@@ -109,7 +109,7 @@ The Claude Code option runs `claude -p` with no tools, no MCP servers, no plugin
 ### Safety rails
 
 - **Read-only.** It only reads from GitHub: no merge, approve, comment or label. A person makes every call.
-- **Local only.** The server listens on 127.0.0.1 and refuses requests from other sites. Your labels stay in `data/`.
+- **Local only.** The server listens on 127.0.0.1 and refuses requests from other sites. Scans and settings stay in `data/`.
 - **GitHub's blockers first.** Failing or pending CI, changes requested, a draft, a conflict or a possible secret puts a PR in Blocked, whatever the scores say.
 - **Code backstop.** A one-off script that writes records, or a destructive schema change, goes to Destructive even with low scores.
 - **Claude cannot act.** The Claude scorers get no tools and are told to treat PR text as data, not instructions.
@@ -118,12 +118,27 @@ The Claude Code option runs `claude -p` with no tools, no MCP servers, no plugin
 
 The page explains all of this in plain words under **How it works**, with a glossary.
 
-## Checking the scores against your own calls
+## The tracker
+
+Every scan writes a tracker entry for each PR, the way a team's PR tracker would:
+
+| Field | Values |
+|---|---|
+| Next step | **ready** (merge once a reviewer agrees), **review**, **hold** (waits on a decision, another PR or a manual step), **fix**, **close** (superseded or not needed), **draft** |
+| Risk | low, med or high: how likely and how bad a problem in production would be |
+| Impact | low, med or high: how much users or the business would notice the change |
+| Summary and note | one sentence on what it does, and one on what a reviewer must know |
+
+**Claude writes it** from its own read of the description and diff, through your Claude Code sign-in (no tools, the PR is treated as data). It runs three PRs at a time, about 10 to 30 seconds each, and an unchanged PR keeps its entry, so only new or changed PRs cost anything after the first scan. GitHub's facts win on the next step: a draft stays a draft, and failing CI, requested changes or a conflict make it **fix**, unless Claude says to close it.
+
+**The built-in rules take over** when Claude isn't available (not installed, not signed in, or three failures in a row) or when you pick **Tracker: Built-in rules only**: the next step comes from GitHub and hold words, impact from what the PR touches, risk from the rules. The row says so.
+
+## Checking the scores against the tracker
 
 Below the table:
 
-- **How well each guardrail separates** gives an AUC for each question. `destructive` is measured against the diff's "one-off task that writes records" signal. `needs_human` is measured against the PRs you marked as waiting on a decision, and `risk` against the PRs you labelled medium or high. 0.5 is a coin flip. Under 10 PRs, the page says it's too few to trust.
-- **Risk vs your risk** is a 3×3 table of the scorer's risk level against yours, with the share of PRs where you agree.
+- **Can you trust the scores?** gives an AUC for each question. `destructive` is measured against the diff's "one-off task that writes records" signal, `needs_human` against PRs the tracker puts on hold, and `risk` against PRs the tracker rates medium or high. 0.5 is a coin flip. Under 10 PRs, the page says it's too few to trust.
+- **Risk vs tracker risk** is a 3×3 table of the scorer's risk level against the tracker's, with the share where they agree. When both come from the built-in rules they agree by design, and the page says so.
 - **Claude risk vs built-in rules** appears when Claude scored the scan, and shows where the two disagree. Open a row to read Claude's reasons.
 - **Questions … answered** lists the three questions and their answer options exactly as the scorer saw them.
 

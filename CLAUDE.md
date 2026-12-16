@@ -21,11 +21,12 @@ node bin/pr-merge-gate.js scan --repo owner/name --claude-code
 - `src/gate.js`: lane decision, a pure function. The browser loads it too, as `/lib/gate.js`. Keep it free of Node imports.
 - `src/ai-detect.js`, `src/signals.js`, `src/heuristic.js`: AI detection, diff signals and the built-in scorer. All are pure functions over PR JSON.
 - `src/claude-scorer.js`: the Claude API scorer and the Claude Code CLI scorer. They share one prompt, schema and averaging.
+- `src/tracker.js`: the automatic Tracker entry per PR (risk, impact, next step, summary). Claude Code writes it with no tools; `ruleTracker` is the fallback. GitHub facts (draft, red CI, changes requested, conflict) override the next step unless Claude says close.
 - `src/github.js`: GET-only GitHub client. `src/collect.js`: lists PRs and, when "Only AI-written PRs" is on, pre-filters to AI-written ones before the full fetch.
 - `src/run-scan.js`: one scan from start to finish, used by both the CLI and the server. `src/scan.js`: scores PRs and builds the report.
 - `src/settings.js`: the saved "What to scan" settings and the public sample list. `src/server.js`: local HTTP server and JSON API.
 - `public/`: the page, as vanilla JS with no build step. `test/`: unit tests, plus `test/fixtures/prs.json` (fictional PRs).
-- `data/` (gitignored): `gate.json` (last scan), `settings.json` (saved sources) and `labels.json` (the user's own risk and hold labels per PR URL, used by the accuracy panels) and `pr-cache.json` (each PR as last fetched, reused while its `updated_at` is unchanged and under six hours old; CI is always re-read).
+- `data/` (gitignored): `gate.json` (last scan), `settings.json` (saved sources) and `pr-cache.json` (each PR as last fetched, reused while its `updated_at` is unchanged and under six hours old; CI is always re-read).
 
 ## Rules
 

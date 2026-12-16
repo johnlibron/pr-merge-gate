@@ -4,6 +4,7 @@ import { resolveToken, createClient } from "./github.js";
 import { collectPullRequests } from "./collect.js";
 import { scorePullRequests, buildReport } from "./scan.js";
 import { createClaudeScorer, createClaudeCodeScorer } from "./claude-scorer.js";
+import { createClaudeTracker, trackPullRequests, MERGE } from "./tracker.js";
 
 const readJson = (file, fallback) => { try { return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : fallback; } catch { return fallback; } };
 
@@ -35,7 +36,17 @@ export async function runScan(config, { out, fixtures = null, label = null, prog
     reuseLlm: pr => { const e = earlier.get(pr.url); return e && e.updated_at === pr.updated_at ? e.llm : null; },
     log: m => { log(m); if (m.startsWith("  scored")) progress({ phase: "scoring", done: ++n, total: raw.length, text: `Scored ${n}/${raw.length}${llmScorer ? " with Claude" : ""}` }); },
   });
+  const earlierTracker = new Map(previous ? previous.prs.filter(p => p.tracker && p.tracker.source === "claude").map(p => [p.url, p]) : []);
+  const tracked = await trackPullRequests(prs, raw, {
+    claude: config.tracker === "rules" || fixtures ? null : createClaudeTracker({ ...config.llm, effort: "low" }),
+    reuse: row => { const e = earlierTracker.get(row.url); return e && e.updated_at === row.updated_at ? e.tracker : null; },
+    concurrency: config.llm.concurrency || 3,
+    log,
+    progress,
+  });
   const report = buildReport(prs, config, { source, scanned: listed });
+  report.tracker_claude = tracked.claudeUsed;
+  report.merge_info = MERGE;
   report.scorer_id = id;
   report.reused = reused;
   report.sources = { repos: config.repos, search: config.search, max_per_repo: config.maxPerRepo };

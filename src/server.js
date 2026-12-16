@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize, extname } from "node:path";
 import { runScan } from "./run-scan.js";
@@ -20,26 +20,7 @@ async function readJson(req) {
 export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, scan = runScan, now = Date.now, tickMs = 60_000 }) {
   const dataFile = join(dataDir, "gate.json");
   const settingsFile = join(dataDir, "settings.json");
-  const labelsFile = join(dataDir, "labels.json");
   let settings = loadSettings(settingsFile, config);
-  let labels = {};
-  try { if (existsSync(labelsFile)) labels = JSON.parse(readFileSync(labelsFile, "utf8")); } catch { labels = {}; }
-
-  function setLabel(input) {
-    const url = String(input.url || "");
-    if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url)) throw bad("Not a GitHub pull request URL");
-    const next = { ...(labels[url] || {}) };
-    if ("risk" in input) {
-      if (!["low", "medium", "high", null, ""].includes(input.risk)) throw bad("Risk must be low, medium or high");
-      next.risk = input.risk || undefined;
-    }
-    if ("hold" in input) next.hold = input.hold === true ? true : input.hold === false ? false : undefined;
-    if (next.risk === undefined && next.hold === undefined) delete labels[url];
-    else labels[url] = { risk: next.risk, hold: next.hold, at: new Date().toISOString() };
-    mkdirSync(dataDir, { recursive: true });
-    writeFileSync(labelsFile, JSON.stringify(labels, null, 2));
-    return labels[url] || null;
-  }
   let status = { running: false, phase: "idle", text: "", error: null, started_at: null, finished_at: null };
   let lastScanAt = existsSync(dataFile) ? statSync(dataFile).mtimeMs : 0;
   const hasSources = () => { const src = sourcesFor(settings); return src.repos.length > 0 || src.search.length > 0; };
@@ -55,6 +36,7 @@ export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, 
       search: src.search,
       aiOnly: settings.aiOnly,
       maxPerRepo: settings.maxPerRepo,
+      tracker: settings.tracker,
       llm: { ...config.llm, enabled: settings.scorer !== "heuristic", engine: settings.scorer },
     };
     status = { running: true, auto, phase: "starting", text: auto ? "Starting the automatic scan" : "Starting scan", error: null, started_at: new Date(lastScanAt).toISOString(), finished_at: null };
@@ -88,7 +70,6 @@ export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, 
           }
           return json(200, { settings });
         }
-        if (url.pathname === "/api/labels") return json(200, { label: setLabel(await readJson(req)) });
         return json(404, { error: "not found" });
       }
       if (req.method !== "GET") return json(405, { error: "method not allowed" });
@@ -98,7 +79,6 @@ export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, 
       }
       if (url.pathname === "/api/settings") return json(200, { settings, samples: SAMPLES });
       if (url.pathname === "/api/status") return json(200, publicStatus());
-      if (url.pathname === "/api/labels") return json(200, labels);
       if (url.pathname === "/lib/gate.js") return send(200, await readFile(join(ROOT, "src/gate.js")), TYPES[".js"]);
       const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
       const file = normalize(join(ROOT, "public", rel));

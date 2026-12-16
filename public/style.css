@@ -171,3 +171,8 @@ table.cmp tbody th { text-transform: none; letter-spacing: 0; font-size: 0.86rem
 .pager .psize { justify-self: end; display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .pager .psize select { height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--surface); }
 @media (max-width: 860px) { .pager { grid-template-columns: 1fr; justify-items: center; } .pager .psize { justify-self: center; } }
+.trk { display: grid; gap: 3px; justify-items: start; }
+.trk .mono { font-size: 0.72rem; white-space: nowrap; }
+.mpill { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 700 0.68rem/1.5 var(--f-display, inherit); text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid currentColor; }
+.m-ready { color: var(--safe); } .m-review { color: var(--senior); } .m-hold { color: var(--human); }
+.m-fix { color: var(--block); } .m-close, .m-draft { color: var(--muted); }

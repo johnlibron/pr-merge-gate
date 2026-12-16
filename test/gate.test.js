@@ -160,3 +160,41 @@ test("a saved Claude score is reused instead of calling Claude again", async () 
   assert.equal(calls, 0);
   assert.equal(pr.scores.destructive.why, "saved");
 });
+
+test("tracker: Claude writes it, GitHub facts win on merge, rules take over when Claude is missing", async () => {
+  const { ruleTracker, createClaudeTracker, trackPullRequests } = await import("../src/tracker.js");
+  const rows = await scorePullRequests(fixtures, config);
+  const raw = fixtures.map(f => ({ ...f, url: rows.find(r => r.number === f.number && r.repo === f.repo)?.url }));
+  const rt = ruleTracker(rows[0]);
+  assert.equal(rt.source, "rules");
+  assert.ok(["low", "med", "high"].includes(rt.risk) && ["low", "med", "high"].includes(rt.impact));
+  assert.ok(rt.desc.length > 0);
+
+  let sent = null;
+  const answer = { risk: "high", impact: "high", merge: "ready", desc: "Changes the invoice total.", note: "" };
+  const claude = createClaudeTracker({ model: "m", effort: "low", maxDiffChars: 2000 }, async (args, input) => { sent = { args, input }; return JSON.stringify({ subtype: "success", structured_output: answer }); });
+  const failing = rows.find(r => r.ci.state === "FAIL");
+  const t = await claude(raw.find(p => p.url === failing.url), failing);
+  assert.equal(t.source, "claude");
+  assert.equal(t.merge, "fix", "a red CI overrides Claude's 'ready'");
+  assert.ok(sent.args.includes("--tools") && sent.args[sent.args.indexOf("--tools") + 1] === "", "no tools");
+  assert.match(sent.input, /<github ci="FAIL"/);
+  answer.merge = "close";
+  assert.equal((await claude(raw.find(p => p.url === failing.url), failing)).merge, "close", "but Claude's 'close' stands: no point fixing it");
+  answer.merge = "ready";
+
+  let calls = 0;
+  const missing = async () => { calls++; throw new Error("claude CLI not found: install Claude Code"); };
+  const copy = rows.map(r => ({ ...r }));
+  const res = await trackPullRequests(copy, raw, { claude: missing });
+  assert.ok(calls <= 3 && calls < copy.length, `stops calling Claude once it is missing (${calls} calls)`);
+  assert.equal(res.claudeUsed, false);
+  assert.ok(copy.every(r => r.tracker && r.tracker.source === "rules"));
+  assert.ok(copy[0].tracker.fallback);
+
+  const saved = { source: "claude", risk: "low", impact: "low", merge: "ready", desc: "saved", note: "" };
+  const again = rows.map(r => ({ ...r }));
+  await trackPullRequests(again, raw, { claude: async () => { throw new Error("should reuse"); }, reuse: () => saved });
+  assert.ok(again.every(r => r.tracker.desc === "saved"));
+  assert.equal(again.find(r => r.url === failing.url).tracker.merge, "fix", "reused entries still follow GitHub's current state");
+});
