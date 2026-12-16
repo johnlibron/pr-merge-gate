@@ -25,7 +25,7 @@ node bin/pr-merge-gate.js scan --repo owner/name --claude-code
 - `src/run-scan.js`: one scan from start to finish, used by both the CLI and the server. `src/scan.js`: scores PRs and builds the report.
 - `src/settings.js`: the saved "What to scan" settings and the public sample list. `src/server.js`: local HTTP server and JSON API.
 - `public/`: the page, as vanilla JS with no build step. `test/`: unit tests, plus `test/fixtures/prs.json` (fictional PRs).
-- `data/` (gitignored): `gate.json` (last scan), `settings.json` (saved sources) and `labels.json` (the user's own risk and hold labels per PR URL, used by the accuracy panels).
+- `data/` (gitignored): `gate.json` (last scan), `settings.json` (saved sources) and `labels.json` (the user's own risk and hold labels per PR URL, used by the accuracy panels) and `pr-cache.json` (each PR as last fetched, reused while its `updated_at` is unchanged and under six hours old; CI is always re-read).
 
 ## Rules
 
