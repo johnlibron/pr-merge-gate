@@ -51,7 +51,7 @@ export function sourcesFor(settings) {
 }
 
 export function loadSettings(file, config) {
-  const fallback = { mode: config.repos.length || config.search.length ? "mine" : "sample", repos: config.repos, search: config.search, aiOnly: config.aiOnly, scorer: config.llm.enabled ? config.llm.engine || "claude-code" : "heuristic", maxPerRepo: config.maxPerRepo };
+  const fallback = { mode: config.repos.length || config.search.length ? "mine" : "sample", repos: config.repos, search: config.search, aiOnly: config.aiOnly, scorer: config.llm.enabled ? config.llm.engine || "claude-code" : "heuristic", maxPerRepo: config.maxPerRepo, tracker: config.tracker };
   if (!existsSync(file)) return cleanSettings(fallback);
   try { return cleanSettings(JSON.parse(readFileSync(file, "utf8")), fallback); } catch { return cleanSettings(fallback); }
 }

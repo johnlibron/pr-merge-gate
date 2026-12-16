@@ -168,3 +168,12 @@ test("tracker choice: Claude by default, never with --tracker rules, and bad val
   const report = JSON.parse(readFileSync(out, "utf8"));
   assert.ok(report.prs.length && report.prs.every(p => p.tracker.source === "rules"));
 });
+
+test("the page starts from gate.config.json's tracker choice", async () => {
+  const { loadSettings } = await import("../src/settings.js");
+  const { EXAMPLE_CONFIG } = await import("../src/config.js");
+  const missing = join(mkdtempSync(join(tmpdir(), "pmg-")), "settings.json");
+  const config = loadConfig(EXAMPLE_CONFIG);
+  assert.equal(loadSettings(missing, config).tracker, "claude");
+  assert.equal(loadSettings(missing, { ...config, tracker: "rules" }).tracker, "rules");
+});
