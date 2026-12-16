@@ -136,6 +136,8 @@ function breakdown(h, t) {
   }).join("")}</div>`;
 }
 
+const howPanel = () => `<details class="panel howto" id="how"${localStorage.getItem(HOW) === "closed" ? "" : " open"}>${SETTINGS ? howItWorks() : ""}</details>`;
+
 function howItWorks() {
   const t = state.t || DEFAULT_THRESHOLDS;
   const rules = DATA && DATA.rules, info = (DATA && DATA.signal_info) || {};
@@ -310,9 +312,8 @@ function render() {
     <div class="meta"><span class="ro">Read-only</span>${DATA ? `<br>scorer: ${esc(DATA.scorer)}` : ""}</div>
   </header>
   ${state.error ? `<div class="error">${esc(state.error)}</div>` : ""}
-  <section class="panel" id="src" aria-label="What to scan">${SETTINGS ? sourcesPanel() : ""}</section>
-  <details class="panel howto" id="how"${localStorage.getItem(HOW) === "closed" ? "" : " open"}>${SETTINGS ? howItWorks() : ""}</details>`;
-  if (!DATA) { app.innerHTML = head + (SETTINGS ? `<p class="empty">Add your repos above, or switch to Public sample, then press Scan now.</p>` : ""); return; }
+  <section class="panel" id="src" aria-label="What to scan">${SETTINGS ? sourcesPanel() : ""}</section>`;
+  if (!DATA) { app.innerHTML = head + (SETTINGS ? `<p class="empty">Add your repos above, or switch to Public sample, then press Scan now.</p>${howPanel()}` : ""); return; }
   const { t, counts, shown, scoped, repos, authors, sources, arrow, opt, backstopOnly } = view();
   app.innerHTML = `${head}
 
@@ -377,6 +378,8 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
       </tbody>
     </table></div>
   </section>
+
+  ${howPanel()}
 
   <section class="two">
     <div class="panel policy">
