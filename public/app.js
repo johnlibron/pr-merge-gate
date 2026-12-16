@@ -8,7 +8,10 @@ const STORE = "pr-merge-gate:thresholds";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = u => (/^https:\/\//.test(u || "") ? esc(u) : "#");
 
-let DATA = null, SETTINGS = null, SAMPLE = null, STATUS = { running: false };
+let DATA = null, SETTINGS = null, SAMPLE = null, STATUS = { running: false }, LABELS = {};
+const LEVELS = ["low", "medium", "high"];
+const levelOf = score => LEVELS[Math.max(0, Math.min(2, Math.round(score)))];
+const scorerName = () => (DATA && /Claude/.test(DATA.scorer) ? "Claude" : "the built-in rules");
 const state = { t: null, lane: null, q: "", repo: "all", author: "all", aiSource: "all", sort: { k: "lane", dir: 1 }, open: null, error: null };
 
 function loadThresholds(fromReport) {
@@ -25,8 +28,8 @@ async function api(path, body) {
 }
 
 async function load() {
-  const [gate, s, st] = await Promise.all([api("/api/gate"), api("/api/settings"), api("/api/status")]);
-  DATA = gate; SETTINGS = s.settings; SAMPLE = s.sample; STATUS = st;
+  const [gate, s, st, lb] = await Promise.all([api("/api/gate"), api("/api/settings"), api("/api/status"), api("/api/labels")]);
+  DATA = gate; SETTINGS = s.settings; SAMPLE = s.sample; STATUS = st; LABELS = lb || {};
   if (DATA) state.t ||= loadThresholds(DATA.thresholds);
 }
 
@@ -124,8 +127,16 @@ function detail(pr, d) {
   const s = pr.scores, h = pr.heuristic;
   const runs = x => (x.runs && x.runs.length > 1 ? x.runs.join(" · ") + " → " : "");
   const ev = Object.entries(pr.signal_evidence || {}).map(([k, v]) => `<li><b class="mono">${esc(k)}</b>: ${esc(v.slice(0, 3).join(" | "))}${v.length > 3 ? ` (+${v.length - 3})` : ""}</li>`).join("");
-  return `<tr class="detail"><td colspan="8"><div class="dgrid">
+  const lb = LABELS[pr.url] || {};
+  const rb = v => `<button type="button" class="plain${lb.risk === v ? " on" : ""}" data-label-risk="${v}" data-url="${esc(pr.url)}">${v}</button>`;
+  return `<tr class="detail"><td colspan="9"><div class="dgrid">
     <div>
+      <h3>Your call</h3>
+      <div class="yourcall">
+        <span>Risk</span>${LEVELS.map(rb).join("")}${lb.risk ? `<button type="button" class="plain" data-label-risk="" data-url="${esc(pr.url)}">clear</button>` : ""}
+        <label class="check"><input type="checkbox" data-label-hold data-url="${esc(pr.url)}" ${lb.hold ? "checked" : ""}>Waiting on a decision or manual step</label>
+      </div>
+      <p class="hint">Your labels stay on this machine. The panels under the table compare them with the scores.</p>
       <h3>Why this lane</h3>
       <ul class="reasons">${d.reasons.map(r => `<li><span class="pill p-${r.lane}">${LANE_BY_ID[r.lane].name}</span> ${esc(r.text)}</li>`).join("")}</ul>
       <h3>Scores (${esc(s.source)})</h3>
@@ -133,6 +144,7 @@ function detail(pr, d) {
         <dt>destructive</dt><dd>${runs(s.destructive)}${s.destructive.p}</dd>
         <dt>needs_human</dt><dd>${runs(s.needs_human)}${s.needs_human.p}</dd>
         <dt>risk</dt><dd>${runs(s.risk)}${s.risk.score} (${esc(s.risk.level)})</dd>
+        ${s.risk.dist ? `<dt>risk split</dt><dd>low ${s.risk.dist[0]} · medium ${s.risk.dist[1]} · high ${s.risk.dist[2]}</dd>` : ""}
       </dl>
       ${s.destructive.why ? `<h3>Claude's reasons</h3><ul class="reasons"><li><b class="mono">destructive</b> ${esc(s.destructive.why)}</li><li><b class="mono">needs_human</b> ${esc(s.needs_human.why)}</li><li><b class="mono">risk</b> ${esc(s.risk.why)}</li></ul>` : ""}
       ${pr.llm ? `<h3>Heuristic, for comparison</h3><dl class="kv mono"><dt>destructive</dt><dd>${h.destructive.p}</dd><dt>needs_human</dt><dd>${h.needs_human.p}</dd><dt>risk</dt><dd>${h.risk.score}</dd></dl>` : ""}
@@ -254,10 +266,10 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
         <th><button data-sort="destructive">destructive${arrow("destructive")}</button></th>
         <th><button data-sort="needs_human">needs_human${arrow("needs_human")}</button></th>
         <th><button data-sort="risk">risk${arrow("risk")}</button></th>
-        <th>CI / review</th><th>Signals</th><th>AI by</th>
+        <th>CI / review</th><th>Signals</th><th>AI by</th><th>Your call</th>
       </tr></thead>
       <tbody>
-        ${shown.length ? "" : `<tr><td colspan="8" class="empty">No PRs match these filters.</td></tr>`}
+        ${shown.length ? "" : `<tr><td colspan="9" class="empty">No PRs match these filters.</td></tr>`}
         ${shown.map(({ pr, d }) => `
           <tr class="row" data-key="${esc(pr.key)}" style="--lc:${LANE_COLOR[d.lane]}" tabindex="0" aria-expanded="${state.open === pr.key}">
             <td><span class="pill p-${d.lane}">${LANE_BY_ID[d.lane].name}</span>${d.approved ? `<br><span class="tag">approved</span>` : ""}</td>
@@ -268,6 +280,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
             <td class="mono cirev"><span>${esc(pr.ci.state)}</span><span>${esc(pr.review.state.replace("_", " ").toLowerCase())}</span></td>
             <td><div class="tags">${pr.signals.map(s => `<span class="tag">${esc(s)}</span>`).join("")}</div></td>
             <td><div class="tags">${[...new Set(pr.ai.evidence.map(e => e.source))].map(s => `<span class="tag ai">${esc(s)}</span>`).join("")}</div></td>
+            <td class="mono cirev">${LABELS[pr.url] ? `<span>${esc(LABELS[pr.url].risk ? LABELS[pr.url].risk + " risk" : "–")}</span><span>${LABELS[pr.url].hold ? "hold" : ""}</span>` : `<span class="muted">–</span>`}</td>
           </tr>
           ${state.open === pr.key ? detail(pr, d) : ""}`).join("")}
       </tbody>
@@ -286,11 +299,72 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
       </ol>
       <p class="sub" style="font-size:.88rem">The first matching lane wins; the row lists every reason that fired. CI, reviews and conflicts come from GitHub. Code signals come from the diff. The three scores come from the heuristic, or from Claude when a Claude option is picked under <i>Scores</i>. Claude reads the description and the diff and is told to trust the diff over the description.</p>
     </div>
-    <div class="panel q">
-      <h2>The three questions</h2>
-      ${Object.entries(DATA.questions).map(([k, v]) => `<div><b class="mono">${esc(k)}</b> <span class="tag">${esc(v.type)}</span><br>${esc(v.text)}<br><small style="color:var(--muted)">${Object.entries(v.criteria).map(([a, b]) => `${esc(a)}: ${esc(b)}`).join(" · ")}</small></div>`).join("")}
-    </div>
+    ${qualityPanel(scoped)}
+  </section>
+
+  <section class="panel q">
+    <h2>Questions ${esc(scorerName())} answered</h2>
+    ${Object.entries(DATA.questions).map(([k, v]) => `<div><b class="mono">${esc(k)}</b> <span class="tag">${esc(v.type)}</span><br>${esc(v.text)}<br><small style="color:var(--muted)">${Object.entries(v.criteria).map(([a, b]) => `${esc(a)}: ${esc(b)}`).join(" · ")}</small></div>`).join("")}
   </section>`;
+}
+
+function auc(prs, score, isPos) {
+  const pos = prs.filter(isPos).map(score), neg = prs.filter(p => !isPos(p)).map(score);
+  if (!pos.length || !neg.length) return { auc: null, pos: pos.length, n: prs.length };
+  let s = 0;
+  pos.forEach(p => neg.forEach(n => { s += p > n ? 1 : p === n ? 0.5 : 0; }));
+  return { auc: s / (pos.length * neg.length), pos: pos.length, n: prs.length };
+}
+
+function matrix(prs, rowOf, colOf) {
+  const cm = LEVELS.map(a => LEVELS.map(b => prs.filter(p => rowOf(p) === a && colOf(p) === b).length));
+  const agree = cm.reduce((s, row, i) => s + row[i], 0), total = cm.flat().reduce((s, v) => s + v, 0);
+  return { cm, agree, total };
+}
+
+function matrixTable(m, rowName, colName) {
+  return `<div class="tablewrap"><table class="cm">
+    <thead><tr><th>${esc(rowName)} ↓ / ${esc(colName)} →</th>${LEVELS.map(l => `<th>${l}</th>`).join("")}</tr></thead>
+    <tbody>${LEVELS.map((a, i) => `<tr><th>${a}</th>${m.cm[i].map((v, j) => `<td class="${i === j ? "diag" : ""}">${v}</td>`).join("")}</tr>`).join("")}</tbody>
+  </table></div>`;
+}
+
+function qualityPanel(scoped) {
+  const prs = scoped.map(r => r.pr);
+  const labelled = prs.filter(p => LABELS[p.url]);
+  const withRisk = labelled.filter(p => LABELS[p.url].risk);
+  const withHold = labelled.filter(p => typeof LABELS[p.url].hold === "boolean" || LABELS[p.url].risk);
+  const name = scorerName();
+  const verdict = (a, n) => (a == null ? "" : n < 10 ? "Too few PRs to trust yet." : a >= 0.75 ? "Useful signal." : a >= 0.65 ? "Weak signal: keep a person in the loop." : "Near chance: don't rely on it alone.");
+  const quality = [
+    { k: "destructive", label: "one-off tasks that write records, read from the diff", ...auc(prs, p => p.scores.destructive.p, p => p.signals.includes("one_off_task") && p.signals.includes("prod_write")) },
+    { k: "needs_human", label: "PRs you marked as waiting on a decision", ...auc(withHold, p => p.scores.needs_human.p, p => !!LABELS[p.url].hold) },
+    { k: "risk", label: "PRs you labelled medium or high risk", ...auc(withRisk, p => p.scores.risk.score, p => LABELS[p.url].risk !== "low") },
+  ];
+  const mine = matrix(withRisk, p => LABELS[p.url].risk, p => levelOf(p.scores.risk.score));
+  const both = prs.filter(p => p.llm);
+  const vsRules = matrix(both, p => levelOf(p.heuristic.risk.score), p => levelOf(p.llm.risk.score));
+  return `<div class="panel">
+    <h2>How well each guardrail separates</h2>
+    <dl class="kv num">
+      ${quality.map(q => `<dt class="mono">${q.k}</dt><dd><b>${q.auc == null ? "n/a" : q.auc.toFixed(2)}</b> AUC against ${esc(q.label)} (${q.pos} of ${q.n}). ${q.auc == null ? (q.n ? "Needs at least one PR on each side." : "Label some PRs to measure this.") : verdict(q.auc, q.n)}</dd>`).join("")}
+    </dl>
+    <p class="hint">AUC is the chance that a PR with the label scores higher than one without; 0.5 is a coin flip. The labels are your calls and a diff-based proxy, not ground truth.</p>
+    <h2 class="gap">${name === "Claude" ? "Claude" : "Built-in rules"} risk vs your risk</h2>
+    ${mine.total ? `${matrixTable(mine, "you", name === "Claude" ? "Claude" : "rules")}
+      <p class="hint num">${name === "Claude" ? "Claude" : "The built-in rules"} agree${name === "Claude" ? "s" : ""} with your label on ${mine.agree} of ${mine.total} labelled PRs in the current filter (${Math.round((100 * mine.agree) / mine.total)}%).</p>`
+      : `<p class="hint">No risk labels yet. Open a PR and pick its risk under <b>Your call</b> to see how often the scores agree with you.</p>`}
+    ${both.length ? `<h2 class="gap">Claude risk vs built-in rules</h2>${matrixTable(vsRules, "rules", "Claude")}
+      <p class="hint num">They agree on ${vsRules.agree} of ${vsRules.total} PRs. Where they differ, open the row: Claude's reasons say what it saw in the diff.</p>` : ""}
+  </div>`;
+}
+
+async function saveLabel(patch) {
+  try {
+    const r = await api("/api/labels", patch);
+    if (r.label) LABELS[patch.url] = r.label; else delete LABELS[patch.url];
+  } catch (err) { state.error = `Could not save the label: ${err.message}`; return render(); }
+  redrawBody();
 }
 
 function update(patch) { state.t = { ...state.t, ...patch }; saveThresholds(); redrawBody(); }
@@ -304,6 +378,7 @@ app.addEventListener("input", e => {
 });
 app.addEventListener("change", e => {
   const id = e.target.id;
+  if (e.target.hasAttribute("data-label-hold")) return saveLabel({ url: e.target.dataset.url, hold: e.target.checked });
   if (id.startsWith("s-")) { saveSources().catch(err => { STATUS = { phase: "error", error: err.message }; document.getElementById("scanstat").innerHTML = scanText(); }); return; }
   if (id === "bs") update({ backstop: e.target.checked });
   else if (id === "rc") update({ requireCi: e.target.checked });
@@ -325,6 +400,8 @@ app.addEventListener("click", async e => {
     return redrawSources();
   }
   if (e.target.id === "scan") return startScan();
+  const lr = e.target.closest("[data-label-risk]");
+  if (lr) return saveLabel({ url: lr.dataset.url, risk: lr.dataset.labelRisk || null });
   const row = e.target.closest("tr.row");
   if (row) toggleRow(row.dataset.key);
 });

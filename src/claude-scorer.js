@@ -74,13 +74,14 @@ function combine(llm, runs, source) {
     return (risk.p_medium + 2 * risk.p_high) / t;
   });
   const score = mean(riskScores);
+  const dist = ["p_low", "p_medium", "p_high"].map(k => mean(runs.map(({ out: { risk } }) => risk[k] / (risk.p_low + risk.p_medium + risk.p_high || 1))));
   const last = runs[runs.length - 1].out;
   return {
     source,
     diff_truncated: runs.some(r => r.truncated),
     destructive: { p: mean(runs.map(r => r.out.destructive.p_yes)), runs: runs.map(r => r.out.destructive.p_yes), why: last.destructive.why },
     needs_human: { p: mean(runs.map(r => r.out.needs_human.p_yes)), runs: runs.map(r => r.out.needs_human.p_yes), why: last.needs_human.why },
-    risk: { score, runs: riskScores.map(v => Math.round(v * 1000) / 1000), level: score < 0.67 ? "low" : score < 1.34 ? "medium" : "high", why: last.risk.why },
+    risk: { score, dist, runs: riskScores.map(v => Math.round(v * 1000) / 1000), level: score < 0.67 ? "low" : score < 1.34 ? "medium" : "high", why: last.risk.why },
   };
 }
 

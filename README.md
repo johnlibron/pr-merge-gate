@@ -27,6 +27,7 @@ A typical day:
 3. Work from the bottom up. **Safe to merge** PRs go to any reviewer. **Senior review** PRs go to someone who knows that area. **Needs human** and **Destructive** PRs go to whoever owns the decision or the production run. **Blocked** PRs go back to the agent or the author.
 4. Open a row to see why it landed there: every rule that fired, the code signals with the lines that triggered them, and Claude's reasons if Claude scored it.
 5. Move the sliders if a lane is too strict or too loose for your team. The page remembers them.
+6. Under **Your call** in a PR's row, record your own risk level (low, medium, high) and whether it's waiting on a decision. The labels stay on this machine (`data/labels.json`) and feed the panels below the table.
 
 It does not replace review. It decides who reviews a PR and how carefully. Merging stays with people.
 
@@ -100,6 +101,17 @@ Pick who answers them under **Scores** on the page:
 Both Claude options read the description and the diff, are told to trust the diff over the description, and return a probability for each answer plus a one-line reason, shown in the PR's detail row. If Claude fails on a PR, that PR keeps its heuristic score and the page says so. In the terminal, use `--claude-code` or `--llm` (API).
 
 The Claude Code option runs `claude -p` with no tools, no MCP servers, no plugins or CLAUDE.md (`--safe-mode`), and no saved session, in an empty temp folder: it only reads the PR text it is given and answers in a fixed JSON shape. Three PRs are scored at a time (`llm.concurrency`); expect about 10 to 30 seconds per PR.
+
+### Checking the scores against your own calls
+
+Below the table:
+
+- **How well each guardrail separates** gives an AUC for each question. `destructive` is measured against the diff's "one-off task that writes records" signal. `needs_human` is measured against the PRs you marked as waiting on a decision, and `risk` against the PRs you labelled medium or high. 0.5 is a coin flip. Under 10 PRs, the page says it's too few to trust.
+- **Risk vs your risk** is a 3×3 table of the scorer's risk level against yours, with the share of PRs where you agree.
+- **Claude risk vs built-in rules** appears when Claude scored the scan, and shows where the two disagree. Open a row to read Claude's reasons.
+- **Questions … answered** lists the three questions and their answer options exactly as the scorer saw them.
+
+These numbers tell you how far to trust the scores on your repos, and which way to move the sliders.
 
 A code backstop also sends a PR to Destructive when it adds a one-off task that writes records, or makes a destructive schema change, even if the score is under the cut. You can turn it off on the page.
 

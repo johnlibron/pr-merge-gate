@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize, extname } from "node:path";
 import { runScan } from "./run-scan.js";
@@ -9,16 +9,37 @@ import { SAMPLE, cleanSettings, loadSettings, saveSettings, sourcesFor } from ".
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml" };
 
+const bad = msg => Object.assign(new Error(msg), { status: 400 });
+
 async function readJson(req) {
   let body = "";
-  for await (const chunk of req) { body += chunk; if (body.length > 64 * 1024) throw new Error("request too large"); }
+  for await (const chunk of req) { body += chunk; if (body.length > 64 * 1024) throw bad("request too large"); }
   return body ? JSON.parse(body) : {};
 }
 
 export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, scan = runScan }) {
   const dataFile = join(dataDir, "gate.json");
   const settingsFile = join(dataDir, "settings.json");
+  const labelsFile = join(dataDir, "labels.json");
   let settings = loadSettings(settingsFile, config);
+  let labels = {};
+  try { if (existsSync(labelsFile)) labels = JSON.parse(readFileSync(labelsFile, "utf8")); } catch { labels = {}; }
+
+  function setLabel(input) {
+    const url = String(input.url || "");
+    if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url)) throw bad("Not a GitHub pull request URL");
+    const next = { ...(labels[url] || {}) };
+    if ("risk" in input) {
+      if (!["low", "medium", "high", null, ""].includes(input.risk)) throw bad("Risk must be low, medium or high");
+      next.risk = input.risk || undefined;
+    }
+    if ("hold" in input) next.hold = input.hold === true ? true : input.hold === false ? false : undefined;
+    if (next.risk === undefined && next.hold === undefined) delete labels[url];
+    else labels[url] = { risk: next.risk, hold: next.hold, at: new Date().toISOString() };
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(labelsFile, JSON.stringify(labels, null, 2));
+    return labels[url] || null;
+  }
   let status = { running: false, phase: "idle", text: "", error: null, started_at: null, finished_at: null };
 
   function startScan() {
@@ -63,6 +84,7 @@ export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, 
           }
           return json(200, { settings });
         }
+        if (url.pathname === "/api/labels") return json(200, { label: setLabel(await readJson(req)) });
         return json(404, { error: "not found" });
       }
       if (req.method !== "GET") return json(405, { error: "method not allowed" });
@@ -72,13 +94,14 @@ export function startServer({ port = 8787, host = "127.0.0.1", config, dataDir, 
       }
       if (url.pathname === "/api/settings") return json(200, { settings, sample: SAMPLE });
       if (url.pathname === "/api/status") return json(200, status);
+      if (url.pathname === "/api/labels") return json(200, labels);
       if (url.pathname === "/lib/gate.js") return send(200, await readFile(join(ROOT, "src/gate.js")), TYPES[".js"]);
       const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
       const file = normalize(join(ROOT, "public", rel));
       if (!file.startsWith(join(ROOT, "public")) || !existsSync(file)) return send(404, "not found", "text/plain");
       return send(200, await readFile(file), TYPES[extname(file)] || "application/octet-stream");
     } catch (e) {
-      return json(e instanceof SyntaxError || /^Not a repo|too large/.test(e.message) ? 400 : 500, { error: e.message });
+      return json(e.status || (e instanceof SyntaxError || /^Not a repo/.test(e.message) ? 400 : 500), { error: e.message });
     }
   });
   return new Promise(resolve => server.listen(port, host, () => resolve(server)));

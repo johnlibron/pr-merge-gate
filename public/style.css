@@ -111,3 +111,16 @@ button.primary:disabled { opacity: 0.6; cursor: progress; }
 .pick { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.9rem; }
 .pick select { font: inherit; font-weight: 400; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
 td { vertical-align: middle; }
+.yourcall { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.yourcall > span { font-weight: 600; font-size: 0.85rem; margin-right: 2px; }
+.yourcall .check { margin: 0 0 0 8px; align-items: center; }
+.yourcall .check input { margin-top: 0; }
+button.plain.on { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.hint { color: var(--muted); font-size: 0.82rem; margin: 4px 0 12px; }
+.muted { color: var(--muted); }
+h2.gap { margin-top: 16px; }
+.cm { border-collapse: collapse; min-width: 0; width: auto; }
+.cm td, .cm th { text-align: center; padding: 6px 10px; border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.cm td.diag { background: var(--accent-soft); font-weight: 700; }
+.q { display: grid; gap: 10px; }
+.q > div { border-left: 3px solid var(--line); padding-left: 10px; }
