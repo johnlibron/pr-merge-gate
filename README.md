@@ -150,6 +150,24 @@ A code backstop also sends a PR to Destructive when it adds a one-off task that 
 
 The default model is `claude-opus-5-5` at `low` effort. The API option also turns on the API's server-side refusal fallback. You can change `engine`, `model`, `effort`, `runs`, `concurrency` and `maxDiffChars` under `llm` in `gate.config.json`. With `runs` above 1, each run lists the answer options in a different order and the page shows the average, which cancels any lean toward the first option. When a diff is larger than `maxDiffChars`, the remaining patches are left out but their file names are still sent, and the page marks the PR.
 
+## Where your data lives
+
+There is no database. Everything is plain JSON in `data/`, which git ignores:
+
+| File | What it holds |
+|---|---|
+| `data/gate.json` | The last scan: every PR with its lane, scores, signals and tracker entry. The page reads this. |
+| `data/settings.json` | What you set on the page: sources, samples, scorer, tracker and automatic scans. |
+| `data/pr-cache.json` | Each PR as last downloaded, so unchanged PRs aren't fetched again. |
+
+Rows per page, slider positions and whether **How it works** is open are kept in your browser.
+
+**Stopping and starting the app keeps everything.** The page shows the last scan straight away. Whether a scan starts by itself depends on when the last one finished (the time `data/gate.json` was saved), not on the restart: with hourly scans, an app started 20 minutes after the last scan waits the remaining 40, and one that was off overnight scans within a minute. With automatic scans off, it only scans when you press **Scan**.
+
+A scan after a restart is still quick: unchanged PRs reuse their saved details and tracker entry and only re-read CI, and Claude only reads new or changed PRs. Only the very first scan, or one after you delete `data/`, downloads everything and has Claude read every PR.
+
+Each scan replaces the last, so there is no history of how a PR changed over time. To back up or move the tool, copy `data/`; to start fresh, delete `data/gate.json` and `data/pr-cache.json`.
+
 ## How it was built
 
 This started as a merge-gate prototype for one team's PR tracker. It had the five lanes, three guardrail questions, threshold sliders and a code backstop, but it only worked on that tracker's data. This repo is the general version for any GitHub repo. It was built with [Claude Code](https://claude.com/claude-code), in this order:
@@ -158,8 +176,9 @@ This started as a merge-gate prototype for one team's PR tracker. It had the fiv
 2. **Detection and signals.** `src/ai-detect.js` decides whether an AI wrote a PR, from five kinds of evidence. `src/signals.js` reads the diff for risky patterns. Both run on plain JSON, so they were built and tested against saved PRs (`test/fixtures/prs.json`) before touching the network.
 3. **Scoring.** `src/heuristic.js` is a transparent, weighted rule set, so the tool is useful with no AI at all. The two Claude scorers (`src/claude-scorer.js`) send the same prompt and JSON schema. They treat the PR as data, are told to trust the diff over the description, and fall back to the heuristic on any error.
 4. **GitHub, read-only.** `src/github.js` can only send `GET`. `src/collect.js` lists the newest open PRs and checks each one cheaply (author, body, branch and labels from the list, then commits only if needed). It does the full fetch (files, reviews, CI) only for the PRs it keeps.
-5. **A local page.** `src/server.js` serves a page with no build step (`public/`) on `127.0.0.1` only. It refuses other `Host` headers, and only accepts same-origin JSON `POST`s for settings and scans, so another website can't start a scan. All PR text is escaped before it reaches the page.
-6. **Checked against real repos.** Thresholds and patterns were tuned on the fixtures, then checked on live public repos with many AI-agent PRs (the **Public sample**).
+5. **A tracker.** `src/tracker.js` gives each PR a tracker entry (next step, risk, impact, summary) so the scores have something independent to be checked against. Claude Code writes it with no tools; `ruleTracker` fills in when Claude isn't there, and GitHub's own facts (draft, red CI, requested changes, conflicts) override the next step.
+6. **A local page.** `src/server.js` serves a page with no build step (`public/`) on `127.0.0.1` only. It refuses other `Host` headers, and only accepts same-origin JSON `POST`s for settings and scans, so another website can't start a scan. All PR text is escaped before it reaches the page.
+7. **Checked against real repos.** Thresholds and patterns were tuned on the fixtures, then checked on live public repos with many AI-agent PRs (the **Public sample**).
 
 Design choices worth keeping:
 
