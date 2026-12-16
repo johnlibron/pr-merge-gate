@@ -11,7 +11,7 @@ const HELP = `pr-merge-gate: a local, read-only merge gate for AI-generated pull
 
 Usage:
   pr-merge-gate serve [--port 8787] [--config gate.config.json]
-  pr-merge-gate scan  [--repo owner/name ...] [--search "org:acme"] [--sample] [--max 50] [--all] [--claude-code | --llm] [--out data/gate.json]
+  pr-merge-gate scan  [--repo owner/name ...] [--search "org:acme"] [--sample] [--max 50] [--ai-only] [--claude-code | --llm] [--out data/gate.json]
   pr-merge-gate --help
 
 serve   opens the gate on http://127.0.0.1:<port>. Pick repos and press Scan on the page.
@@ -20,7 +20,7 @@ scan    the same scan from the terminal, for scripts and cron.
         --search    also scan PRs a GitHub search finds (repeatable)
         --sample    scan the default public samples instead (pick others on the page)
         --max       open PRs to look at per repo or search, most recently updated first (default 50)
-        --all       score every open PR, not only AI-written ones
+        --ai-only   score only PRs that look AI-written (default: every open PR)
         --claude-code  also score with Claude through your Claude Code sign-in (no API key; uses your plan's usage)
         --llm       also score with the Claude API instead (billed per call; needs \`ant auth login\` or ANTHROPIC_API_KEY)
         --fixtures  score saved PR JSON instead of calling GitHub (used by the tests)
@@ -36,6 +36,7 @@ const { values, positionals } = parseArgs({
     sample: { type: "boolean" },
     max: { type: "string" },
     all: { type: "boolean" },
+    "ai-only": { type: "boolean" },
     llm: { type: "boolean" },
     "claude-code": { type: "boolean" },
     out: { type: "string", default: "data/gate.json" },
@@ -56,6 +57,7 @@ try {
     if (values.search) config.search = values.search;
     if (values.max) config.maxPerRepo = Number(values.max);
     if (values.all) config.aiOnly = false;
+    if (values["ai-only"]) config.aiOnly = true;
     if (values.llm) Object.assign(config.llm, { enabled: true, engine: "api" });
     if (values["claude-code"]) Object.assign(config.llm, { enabled: true, engine: "claude-code" });
     const out = resolve(values.out);
@@ -69,7 +71,7 @@ try {
     });
     const counts = Object.fromEntries(LANES.map(l => [l.id, 0]));
     report.prs.forEach(p => counts[decide(p, config.thresholds).lane]++);
-    console.error(`\n${report.prs.length} of ${report.scanned} PRs ${config.aiOnly ? "look AI-written" : "scored"} -> ${out}`);
+    console.error(`\n${report.prs.length} of ${report.scanned} PRs ${config.aiOnly ? "look AI-written" : `scored (${report.prs.filter(p => p.ai.evidence.length).length} by AI)`} -> ${out}`);
     LANES.forEach(l => console.error(`  ${l.name.padEnd(14)} ${counts[l.id]}`));
   } else if (cmd === "serve") {
     const port = Number(values.port);

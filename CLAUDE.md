@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repo.
 
 ## What this is
 
-`pr-merge-gate` is a local, read-only web app. It scans open GitHub pull requests, keeps the AI-written ones, and sorts each into a lane: Blocked, Destructive, Needs human, Senior review or Safe to merge. See README.md for what the lanes mean and how people use it.
+`pr-merge-gate` is a local, read-only web app. It scans open GitHub pull requests, by people or AI agents, notes which an AI wrote, and sorts each into a lane: Blocked, Destructive, Needs human, Senior review or Safe to merge. See README.md for what the lanes mean and how people use it.
 
 ## Commands
 
@@ -21,7 +21,7 @@ node bin/pr-merge-gate.js scan --repo owner/name --claude-code
 - `src/gate.js`: lane decision, a pure function. The browser loads it too, as `/lib/gate.js`. Keep it free of Node imports.
 - `src/ai-detect.js`, `src/signals.js`, `src/heuristic.js`: AI detection, diff signals and the built-in scorer. All are pure functions over PR JSON.
 - `src/claude-scorer.js`: the Claude API scorer and the Claude Code CLI scorer. They share one prompt, schema and averaging.
-- `src/github.js`: GET-only GitHub client. `src/collect.js`: lists PRs and pre-filters to AI-written ones before the full fetch.
+- `src/github.js`: GET-only GitHub client. `src/collect.js`: lists PRs and, when "Only AI-written PRs" is on, pre-filters to AI-written ones before the full fetch.
 - `src/run-scan.js`: one scan from start to finish, used by both the CLI and the server. `src/scan.js`: scores PRs and builds the report.
 - `src/settings.js`: the saved "What to scan" settings and the public sample list. `src/server.js`: local HTTP server and JSON API.
 - `public/`: the page, as vanilla JS with no build step. `test/`: unit tests, plus `test/fixtures/prs.json` (fictional PRs).

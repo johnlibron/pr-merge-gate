@@ -7,6 +7,8 @@ const claude = repo => `repo:${repo} "Generated with Claude Code"`;
 export const AUTO_MINUTES = [0, 15, 30, 60, 120, 240, 480];
 
 export const SAMPLES = [
+  { id: "vscode-all", repo: "microsoft/vscode", agent: "All authors", query: "repo:microsoft/vscode" },
+  { id: "posthog-all", repo: "PostHog/posthog", agent: "All authors", query: "repo:PostHog/posthog" },
   { id: "dotnet-runtime-copilot", repo: "dotnet/runtime", agent: "Copilot coding agent", query: copilot("dotnet/runtime"), on: true },
   { id: "vscode-claude", repo: "microsoft/vscode", agent: "Claude Code", query: claude("microsoft/vscode"), on: true },
   { id: "vscode-copilot", repo: "microsoft/vscode", agent: "Copilot coding agent", query: copilot("microsoft/vscode") },
@@ -34,7 +36,7 @@ export function cleanSettings(input, fallback = {}) {
     mode: s.mode === "sample" ? "sample" : "mine",
     repos,
     search,
-    aiOnly: s.aiOnly !== false,
+    aiOnly: s.aiOnly === true,
     scorer: ["heuristic", "claude-code", "api"].includes(s.scorer) ? s.scorer : s.llm === true ? "api" : "heuristic",
     samples: Array.isArray(s.samples) && s.samples.some(id => SAMPLE_IDS.has(id)) ? s.samples.filter(id => SAMPLE_IDS.has(id)) : DEFAULT_SAMPLES,
     maxPerRepo: Math.max(1, Math.min(500, Math.round(Number(s.maxPerRepo) || 50))),

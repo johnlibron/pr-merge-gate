@@ -59,7 +59,9 @@ test("CI state from check runs and statuses", () => {
 test("every fixture PR lands in the expected lane", async () => {
   const prs = await scorePullRequests(fixtures, config);
   const lane = t => decide(prs.find(p => p.title.startsWith(t)), DEFAULT_THRESHOLDS).lane;
-  assert.equal(prs.length, 12);
+  assert.equal(prs.length, 14, "every PR is scored by default, people's too");
+  assert.equal(prs.filter(p => p.ai.evidence.length).length, 12);
+  assert.equal((await scorePullRequests(fixtures, { ...config, aiOnly: true })).length, 12, "Only AI-written PRs skips the other two");
   assert.equal(lane("Fix: Keep the cart"), "safe");
   assert.equal(lane("Add route test"), "safe");
   assert.equal(lane("Fix typos"), "safe");

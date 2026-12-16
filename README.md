@@ -1,8 +1,8 @@
 # pr-merge-gate
 
-A local, read-only merge gate for pull requests written by AI coding agents (Claude Code, Copilot, Cursor, Codex, Devin and others).
+A local, read-only merge gate for open pull requests, whether a person or an AI coding agent (Claude Code, Copilot, Cursor, Codex, Devin and others) wrote them.
 
-It scans your open PRs on GitHub, keeps the ones an AI wrote, and puts each into one lane:
+It scans your open PRs on GitHub, notes which ones an AI wrote, and puts each into one lane:
 
 | Lane | When |
 |---|---|
@@ -18,14 +18,14 @@ The checks run top to bottom and the first lane that matches wins. Each row list
 
 ## What it is for
 
-AI coding agents open pull requests faster than people can review them, and their descriptions often say a change is safe when the diff says otherwise. This tool is the first pass before review. It answers: which of these PRs can a normal reviewer take, and which need someone senior, someone to make a decision, or someone to run something on production by hand?
+Pull requests arrive faster than people can review them, more so with AI coding agents, and descriptions often say a change is safe when the diff says otherwise. This tool is the first pass before review. It answers: which of these PRs can a normal reviewer take, and which need someone senior, someone to make a decision, or someone to run something on production by hand?
 
 A typical day:
 
 1. Run `npm start` and open the page. Your repos are already listed from last time.
 2. The **How it works** panel under it walks through a scan step by step, lists every weight the built-in rules use, shows your current cuts, and compares the scorers. Each PR row also shows how its score was built.
 
-Press **Scan now**, or set **Scan automatically** (every 15 minutes to every 8 hours) and leave `npm start` running: it rescans in the background, even with the page closed, and an open page refreshes itself when a scan finishes. The PR table shows 25 rows a page; pick 10, 50, 100 or All under it. It reads the open PRs, keeps the AI-written ones, and sorts them into lanes.
+Press **Scan now**, or set **Scan automatically** (every 15 minutes to every 8 hours) and leave `npm start` running: it rescans in the background, even with the page closed, and an open page refreshes itself when a scan finishes. The PR table shows 25 rows a page; pick 10, 50, 100 or All under it. It reads the open PRs, notes who wrote each, and sorts them into lanes. Tick **Only AI-written PRs** to skip the ones people wrote.
 3. Work from the bottom up. **Safe to merge** PRs go to any reviewer. **Senior review** PRs go to someone who knows that area. **Needs human** and **Destructive** PRs go to whoever owns the decision or the production run. **Blocked** PRs go back to the agent or the author.
 4. Open a row to see why it landed there: every rule that fired, the code signals with the lines that triggered them, and Claude's reasons if Claude scored it.
 5. Move the sliders if a lane is too strict or too loose for your team. The page remembers them.
@@ -43,7 +43,7 @@ npm start               # http://127.0.0.1:8787
 On the page, under **What to scan**:
 
 - **My repos**: list your repositories, one per line (`owner/name` or a github.com link). You can also add GitHub searches, such as `org:your-org author:app/copilot-swe-agent`. Your list is saved in `data/settings.json`, so it is there next time.
-- **Public sample**: ten public repos with many open AI-agent PRs, so you can try the gate without your own repos: Copilot coding-agent PRs in `dotnet/runtime`, `microsoft/vscode`, `dotnet/aspnetcore` and `Azure/azure-sdk-for-python`, and Claude Code PRs in `microsoft/vscode`, `PostHog/posthog`, `pydantic/pydantic-ai`, `getsentry/sentry`, `vercel/next.js` and `anthropics/claude-code`. Tick the ones to scan. Switching to the sample keeps your own list.
+- **Public sample**: ten public repos with many open AI-agent PRs, so you can try the gate without your own repos: Copilot coding-agent PRs in `dotnet/runtime`, `microsoft/vscode`, `dotnet/aspnetcore` and `Azure/azure-sdk-for-python`, and Claude Code PRs in `microsoft/vscode`, `PostHog/posthog`, `pydantic/pydantic-ai`, `getsentry/sentry`, `vercel/next.js` and `anthropics/claude-code`. Two more lists, `microsoft/vscode` and `PostHog/posthog` with **All authors**, take every open PR, people's included. Tick the ones to scan. Switching to the sample keeps your own list.
 
 Press **Scan now**. The page shows progress, then the lanes. Each scan looks at the most recently updated open PRs, up to the number set in **Open PRs per repo or search** (default 50). A PR that is not obviously AI-written costs one extra request to check its commits. Only AI-written PRs get the full fetch: files, reviews and CI.
 
@@ -64,15 +64,15 @@ node bin/pr-merge-gate.js scan --sample
 | `--search "org:acme"` | also scan PRs found by a GitHub search (repeatable) |
 | `--sample` | scan the public sample instead |
 | `--max 50` | open PRs to look at per repo or search, most recently updated first |
-| `--all` | score every open PR, not only AI-written ones |
+| `--ai-only` | score only PRs that look AI-written (the default is every open PR) |
 | `--llm` | also score each PR with Claude (see below) |
 | `--out file` | where to write the scan (default `data/gate.json`) |
 
 Defaults for detection patterns, thresholds and Claude settings live in `gate.config.example.json`. To change them, copy it to `gate.config.json`, which git ignores.
 
-## How it decides a PR is AI-written
+## How it tells who wrote a PR
 
-Any one of these counts. Each is a list of patterns in `gate.config.json` under `detect`:
+Every PR is scored the same way. The **Written by** column says *person*, or which sign showed an AI tool wrote it. Any one of these counts. Each is a list of patterns in `gate.config.json` under `detect`:
 
 - **author**: a known agent account, e.g. `claude[bot]`, `copilot-swe-agent[bot]`, `cursor[bot]`, `devin-ai-integration[bot]`
 - **body**: a marker such as "Generated with Claude Code"

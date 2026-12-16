@@ -13,7 +13,7 @@ let DATA = null, SETTINGS = null, SAMPLES = [], STATUS = { running: false }, LAB
 const LEVELS = ["low", "medium", "high"];
 const levelOf = score => LEVELS[Math.max(0, Math.min(2, Math.round(score)))];
 const scorerName = () => (DATA && /Claude/.test(DATA.scorer) ? "Claude" : "the built-in rules");
-const state = { t: null, lane: null, q: "", repo: "all", author: "all", aiSource: "all", sort: { k: "lane", dir: 1 }, open: null, error: null, page: 0, perPage: +(localStorage.getItem("pr-merge-gate:perPage") || 25) };
+const state = { t: null, lane: null, q: "", repo: "all", author: "all", aiSource: "all", sort: { k: "lane", dir: 1 }, open: null, error: null, page: 0, perPage: +(localStorage.getItem("pr-merge-gate:perPage") || 10) };
 
 function loadThresholds(fromReport) {
   try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) return { ...DEFAULT_THRESHOLDS, ...fromReport, ...s }; } catch {}
@@ -50,7 +50,7 @@ function sourcesPanel() {
       </div>
     </div>
     ${sample ? `
-      <p class="sub">Public repos with many open PRs from AI agents. Tick the ones to scan. Your own list is kept.</p>
+      <p class="sub">Busy public repos. Each list is either PRs from one AI agent, or <b>All authors</b> for every open PR, people's included. Tick the ones to scan. Your own list is kept.</p>
       <div class="samples">${SAMPLES.map(x => `<label class="check" title="${esc(x.query)}"><input type="checkbox" data-sample="${esc(x.id)}" ${s.samples.includes(x.id) ? "checked" : ""}><span><b>${esc(x.repo)}</b> <span class="muted">${esc(x.agent)}</span></span></label>`).join("")}</div>` : `
       <div class="srcgrid">
         <label>Repositories, one per line <small>owner/name or a github.com link</small>
@@ -60,7 +60,7 @@ function sourcesPanel() {
       </div>`}
     <div class="srcopts">
       <label>Open PRs per repo or search <input id="s-max" type="number" min="1" max="500" value="${s.maxPerRepo}"></label>
-      <label class="check"><input id="s-ai" type="checkbox" ${s.aiOnly ? "checked" : ""}>AI-written PRs only</label>
+      <label class="check"><input id="s-ai" type="checkbox" ${s.aiOnly ? "checked" : ""}>Only AI-written PRs</label>
       <label class="pick">Scores
         <select id="s-scorer">
           <option value="heuristic"${s.scorer === "heuristic" ? " selected" : ""}>Built-in rules (free, instant)</option>
@@ -79,7 +79,7 @@ function scanText() {
   if (STATUS.running) return esc(STATUS.text || "Scanning…");
   if (STATUS.phase === "error") return `<span class="bad">Scan failed: ${esc(STATUS.error)}</span>`;
   const next = STATUS.next_scan_at ? ` · next automatic scan at ${new Date(STATUS.next_scan_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-  if (DATA) return `Last scan ${esc(ago(DATA.generated_at))}: ${DATA.prs.length} ${DATA.ai_only ? "AI-written" : ""} of ${DATA.scanned} open PRs (${esc(DATA.source)})${next}`;
+  if (DATA) return `Last scan ${esc(ago(DATA.generated_at))}: ${DATA.ai_only ? `${DATA.prs.length} AI-written of ${DATA.scanned} open PRs` : `${DATA.prs.length} open PRs, ${DATA.prs.filter(p => p.ai.evidence.length).length} by AI`} (${esc(DATA.source)})${next}`;
   return `No scan yet.${next}`;
 }
 
@@ -167,7 +167,7 @@ function howItWorks() {
   const lane = { destructive: "Destructive", needs_human: "Needs human", risk: "Senior review" };
   const steps = [
     ["Find the PRs", `A pull request (PR) is a proposed change to the code, waiting to be accepted. The tool takes the newest open ones from each project you listed, up to ${SETTINGS ? SETTINGS.maxPerRepo : 50} per project.`],
-    ["Keep the AI-written ones", `It looks for signs that an AI tool wrote the change: the account is a known AI agent, the description says something like \"Generated with Claude Code\", the change history credits an AI, the branch name starts with <code>copilot/</code>, or a label says so. One sign is enough. The <b>AI by</b> column shows which sign it found.${SETTINGS && SETTINGS.aiOnly ? " Changes written by people are skipped." : " \"AI-written PRs only\" is off, so changes written by people are scored too."}`],
+    ["Note who wrote it", `Every PR is scored the same way, whether a person or an AI tool wrote it. To tell them apart, it looks for signs of an AI tool: the account is a known AI agent, the description says something like \"Generated with Claude Code\", the change history credits an AI, the branch name starts with <code>copilot/</code>, or a label says so. One sign is enough. The <b>Written by</b> column shows which sign it found, or <i>person</i> when there is none.${SETTINGS && SETTINGS.aiOnly ? " \"Only AI-written PRs\" is on, so changes written by people are skipped." : ""}`],
     ["Gather the facts", "For each one it downloads the changed lines, the change history, the reviews so far and the result of the automatic tests (CI)."],
     ["Look for warning signs", "It reads the changed lines for <b>signals</b>: changing stored records, changing the database layout, touching money or logins, something that looks like a password, a very large change, or no tests."],
     ["Answer three questions", "<b>destructive</b>: could it damage or overwrite real data? <b>needs_human</b>: does a person have to decide something or do a step by hand? <b>risk</b>: how bad would a mistake be? Each answer is a number."],
@@ -266,8 +266,8 @@ function detail(pr, d) {
       ${pr.llm && pr.llm.diff_truncated ? `<p class="warn">The diff was larger than the LLM budget; some patches were left out of its view.</p>` : ""}
     </div>
     <div>
-      <h3>Why it counts as AI-written</h3>
-      <ul class="reasons">${pr.ai.evidence.map(e => `<li><span class="tag ai">${esc(e.source)}</span> ${esc(e.text)}</li>`).join("") || "<li>not detected as AI (scanned with --all)</li>"}</ul>
+      <h3>Who wrote it</h3>
+      <ul class="reasons">${pr.ai.evidence.map(e => `<li><span class="tag ai">${esc(e.source)}</span> ${esc(e.text)}</li>`).join("") || "<li>No sign of an AI tool, so it counts as written by a person.</li>"}</ul>
       <h3>GitHub</h3>
       <dl class="kv">
         <dt>CI</dt><dd>${esc(pr.ci.state)}${pr.ci.failing.length ? `: ${esc(pr.ci.failing.join(", "))}` : ""}</dd>
@@ -294,7 +294,7 @@ function view() {
   const authors = [...new Set(DATA.prs.map(p => p.author))].sort();
   const sources = [...new Set(DATA.prs.flatMap(p => p.ai.evidence.map(e => e.source)))].sort();
   const scoped = rows.filter(r => (state.repo === "all" || r.pr.repo === state.repo) && (state.author === "all" || r.pr.author === state.author)
-    && (state.aiSource === "all" || r.pr.ai.evidence.some(e => e.source === state.aiSource)));
+    && (state.aiSource === "all" || (state.aiSource === "ai" ? r.pr.ai.evidence.length > 0 : state.aiSource === "person" ? !r.pr.ai.evidence.length : r.pr.ai.evidence.some(e => e.source === state.aiSource))));
   const counts = Object.fromEntries(LANES.map(l => [l.id, scoped.filter(r => r.d.lane === l.id).length]));
   const ql = state.q.trim().toLowerCase();
   const laneIdx = id => LANES.findIndex(l => l.id === id);
@@ -329,7 +329,7 @@ function render() {
   <header>
     <div>
       <h1>PR Merge Gate</h1>
-      <p class="sub">Open pull requests written by AI agents, each sorted into a lane: <b>destructive</b> (does it write production data), <b>needs human</b> (does a person have to decide or run something) and <b>risk</b> (0 low to 2 high), after GitHub's own blockers. Nothing here merges, approves or comments.</p>
+      <p class="sub">Open pull requests, written by people or by AI agents, each sorted into a lane: <b>destructive</b> (does it write production data), <b>needs human</b> (does a person have to decide or run something) and <b>risk</b> (0 low to 2 high), after GitHub's own blockers. Nothing here merges, approves or comments.</p>
     </div>
     <div class="meta"><span class="ro">Read-only</span>${DATA ? `<br>scorer: ${esc(DATA.scorer)}` : ""}</div>
   </header>
@@ -382,7 +382,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
       <input id="q" type="search" placeholder="Search PR, title, author or signal" value="${esc(state.q)}" aria-label="Search">
       <select id="repo" aria-label="Repository">${opt("all", state.repo, "All repos")}${repos.map(r => opt(r, state.repo)).join("")}</select>
       <select id="author" aria-label="Author">${opt("all", state.author, "All authors")}${authors.map(a => opt(a, state.author)).join("")}</select>
-      <select id="aisrc" aria-label="AI evidence">${opt("all", state.aiSource, "Any AI evidence")}${sources.map(s => opt(s, state.aiSource, "AI by " + s)).join("")}</select>
+      <select id="aisrc" aria-label="Written by">${opt("all", state.aiSource, "Written by anyone")}${opt("person", state.aiSource, "Written by a person")}${opt("ai", state.aiSource, "Written by AI")}${sources.map(s => opt(s, state.aiSource, "AI, by " + s)).join("")}</select>
       <span class="num" style="color:var(--muted);font-size:.88rem">${shown.length} of ${scoped.length} match${state.lane ? " · " + LANE_BY_ID[state.lane].name : ""}</span>
     </div>
     <div class="tablewrap"><table>
@@ -392,7 +392,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
         <th><button data-sort="destructive">destructive${arrow("destructive")}</button></th>
         <th><button data-sort="needs_human">needs_human${arrow("needs_human")}</button></th>
         <th><button data-sort="risk">risk${arrow("risk")}</button></th>
-        <th title="CI result on the head commit, then the review state">CI / review</th><th title="Risky patterns found in the diff">Signals</th><th title="The evidence that an AI agent wrote this PR: author, description, commits, branch or label">AI by</th><th title="Your own risk label and hold flag">Your call</th>
+        <th title="CI result on the head commit, then the review state">CI / review</th><th title="Warning signs found in the changed lines. Hover a tag for its meaning; open the row for the exact lines.">Signals</th><th title="person, or the sign that an AI tool wrote it: author, description, commits, branch or label">Written by</th><th title="Your own risk label and hold flag">Your call</th>
       </tr></thead>
       <tbody>
         ${shown.length ? "" : `<tr><td colspan="9" class="empty">No PRs match these filters.</td></tr>`}
@@ -404,8 +404,8 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
             <td>${meter(pr.scores.needs_human.p, 1, t.needsHuman, "var(--human)")}</td>
             <td>${meter(pr.scores.risk.score, 2, t.risk, "var(--senior)")}</td>
             <td class="mono cirev"><span>${esc(pr.ci.state)}</span><span>${esc(pr.review.state.replace("_", " ").toLowerCase())}</span></td>
-            <td><div class="tags">${pr.signals.map(s => `<span class="tag">${esc(s)}</span>`).join("")}</div></td>
-            <td><div class="tags">${[...new Set(pr.ai.evidence.map(e => e.source))].map(s => `<span class="tag ai">${esc(s)}</span>`).join("")}</div></td>
+            <td><div class="tags">${pr.signals.map(s => `<span class="tag" title="${esc((DATA.signal_info || {})[s] || "")}">${esc(s)}</span>`).join("")}</div></td>
+            <td><div class="tags">${pr.ai.evidence.length ? [...new Set(pr.ai.evidence.map(e => e.source))].map(s => `<span class="tag ai">AI · ${esc(s)}</span>`).join("") : `<span class="tag">person</span>`}</div></td>
             <td class="mono cirev">${LABELS[pr.url] ? `<span>${esc(LABELS[pr.url].risk ? LABELS[pr.url].risk + " risk" : "–")}</span><span>${LABELS[pr.url].hold ? "hold" : ""}</span>` : `<span class="muted">–</span>`}</td>
           </tr>
           ${state.open === pr.key ? detail(pr, d) : ""}`).join("")}
