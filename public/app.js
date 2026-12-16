@@ -142,18 +142,40 @@ function howItWorks() {
   const cut = { destructive: t.destructive, needs_human: t.needsHuman, risk: t.risk };
   const lane = { destructive: "Destructive", needs_human: "Needs human", risk: "Senior review" };
   const steps = [
-    ["List", `Takes the most recently updated open PRs from each repo or search, up to ${SETTINGS ? SETTINGS.maxPerRepo : 50} each.`],
-    ["AI-written?", "Checks the author, a marker in the description, AI co-author lines in commits, the branch prefix and labels. Any one is enough, and it shows in the <b>AI by</b> column. Other PRs are skipped after one quick request."],
-    ["Fetch", "For each AI-written PR: the changed files and diff, commits, reviews and CI checks."],
-    ["Read the diff", "Finds <b>code signals</b>: risky patterns such as record writes, migrations, money, auth, secrets or no tests."],
-    ["Score", "Answers three questions: <b>destructive</b> and <b>needs_human</b> as a probability 0 to 1, and <b>risk</b> from 0 (low) to 2 (high)."],
-    ["Verdict", "Checks the lanes in order against your cuts. The first lane that matches is the verdict."],
+    ["Find the PRs", `A pull request (PR) is a proposed change to the code, waiting to be accepted. The tool takes the newest open ones from each project you listed, up to ${SETTINGS ? SETTINGS.maxPerRepo : 50} per project.`],
+    ["Keep the AI-written ones", "It looks for signs that an AI tool wrote the change: the account is a known AI agent, the description says something like \"Generated with Claude Code\", the change history credits an AI, the branch name starts with <code>copilot/</code>, or a label says so. One sign is enough. The <b>AI by</b> column shows which sign it found. Changes written by people are skipped."],
+    ["Gather the facts", "For each one it downloads the changed lines, the change history, the reviews so far and the result of the automatic tests (CI)."],
+    ["Look for warning signs", "It reads the changed lines for <b>signals</b>: changing stored records, changing the database layout, touching money or logins, something that looks like a password, a very large change, or no tests."],
+    ["Answer three questions", "<b>destructive</b>: could it damage or overwrite real data? <b>needs_human</b>: does a person have to decide something or do a step by hand? <b>risk</b>: how bad would a mistake be? Each answer is a number."],
+    ["Pick a lane", "Each number is compared with the <b>cut</b> you set on the sliders, in a fixed order. The first lane that applies is the verdict."],
+  ];
+  const rails = [
+    ["Read-only", "It can only read from GitHub. It cannot merge, approve, comment or change anything. A person always makes the final call."],
+    ["Stays on this computer", "The page runs only on this machine and refuses requests from other websites. Your own calls are saved in a file here, not online."],
+    ["GitHub's blockers come first", "Failing or unfinished tests, a reviewer asking for changes, a draft, a merge conflict, or something that looks like a password puts a PR in <b>Blocked</b>, whatever the scores say."],
+    [`Code backstop (${t.backstop ? "on" : "off"})`, "Even with low scores, a one-off script that writes records, or a change that deletes database tables, goes to <b>Destructive</b>. A reassuring description cannot hide a dangerous change."],
+    ["Claude cannot act", "When Claude scores, it has no tools: it cannot run commands, open files or browse. It only reads the text it is given, and treats that text as information, never as instructions, so a PR cannot talk it into a better score."],
+    ["Nothing goes unscored", "If Claude fails or takes too long on a PR, the built-in rules score it instead."],
+    ["Safe is not approved", "<b>Safe to merge</b> means nothing worrying was found. Without an approval it still needs one person to review it."],
+    ["You check the tool", "Mark your own risk and hold calls under <b>Your call</b>. The panels at the bottom show how often the tool agrees with you, so you know how far to trust it."],
+  ];
+  const words = [
+    ["PR", "pull request: a proposed change to the code"],
+    ["CI", "the automatic tests that run on every change"],
+    ["diff", "the lines a PR adds and removes"],
+    ["signal", "a warning sign found in the diff"],
+    ["score", "a number from 0 to 1 (risk: 0 to 2); higher is more worrying"],
+    ["cut", "the slider value a score must reach to send a PR to that lane"],
+    ["lane", "the group a PR lands in: what to do with it next"],
   ];
   return `<summary><h2>How it works</h2><span class="muted">from a GitHub repo to a verdict for each PR</span></summary>
     <ol class="flow">${steps.map(([n, txt]) => `<li><b>${n}</b><span>${txt}</span></li>`).join("")}</ol>
 
+    <h3 class="gap">Safety rails</h3>
+    <ul class="rails">${rails.map(([n, txt]) => `<li><b>${n}</b><span>${txt}</span></li>`).join("")}</ul>
+
     ${rules ? `<h3 class="gap">From signals to scores (built-in rules)</h3>
-    <p class="hint">Each score starts at a base value and adds a weight for every signal or phrase found. Change a cut and the lane changes; the weights stay the same.</p>
+    <p class="hint">Like a points system: each score starts small and gains points for every warning sign or phrase found. Moving a slider changes where the cut is, not the points. Open any PR to see its own points added up.</p>
     <div class="rulegrid">${["destructive", "needs_human", "risk"].map(k => `<div class="rulebox">
       <b class="mono">${k}</b> <span class="tag">${esc(rules[k].unit)}</span>
       <table class="rules"><tbody>
@@ -184,7 +206,10 @@ function howItWorks() {
         <tr><th>Cost</th><td>free</td><td>part of your Claude plan's usage, no API key</td><td>billed per PR to an Anthropic Console account</td></tr>
       </tbody>
     </table></div>
-    <p class="hint">With Claude, the built-in rules still run: their breakdown shows under each PR for comparison, and they take over for any PR Claude fails on. Signals and the code backstop come from the diff either way.</p>`;
+    <p class="hint">In short: the built-in rules are a free checklist that matches patterns; Claude reads the change like a reviewer would and explains itself, but takes longer. With Claude, the built-in rules still run: their breakdown shows under each PR for comparison, and they take over for any PR Claude fails on. Signals and the code backstop come from the diff either way.</p>
+
+    <h3 class="gap">Words used here</h3>
+    <dl class="words">${words.map(([w, d]) => `<dt>${w}</dt><dd>${d}</dd>`).join("")}</dl>`;
 }
 
 function detail(pr, d) {

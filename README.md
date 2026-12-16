@@ -104,7 +104,19 @@ Both Claude options read the description and the diff, are told to trust the dif
 
 The Claude Code option runs `claude -p` with no tools, no MCP servers, no plugins or CLAUDE.md (`--safe-mode`), and no saved session, in an empty temp folder: it only reads the PR text it is given and answers in a fixed JSON shape. Three PRs are scored at a time (`llm.concurrency`); expect about 10 to 30 seconds per PR.
 
-### Checking the scores against your own calls
+### Safety rails
+
+- **Read-only.** It only reads from GitHub: no merge, approve, comment or label. A person makes every call.
+- **Local only.** The server listens on 127.0.0.1 and refuses requests from other sites. Your labels stay in `data/`.
+- **GitHub's blockers first.** Failing or pending CI, changes requested, a draft, a conflict or a possible secret puts a PR in Blocked, whatever the scores say.
+- **Code backstop.** A one-off script that writes records, or a destructive schema change, goes to Destructive even with low scores.
+- **Claude cannot act.** The Claude scorers get no tools and are told to treat PR text as data, not instructions.
+- **Nothing goes unscored.** If Claude fails on a PR, the built-in rules score it.
+- **Safe is not approved.** A Safe PR without an approval still needs one review.
+
+The page explains all of this in plain words under **How it works**, with a glossary.
+
+## Checking the scores against your own calls
 
 Below the table:
 
