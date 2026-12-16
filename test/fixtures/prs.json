@@ -1,0 +1,681 @@
+[
+  {
+    "repo": "acme/shop-api",
+    "number": 101,
+    "key": "shop-api#101",
+    "url": "https://github.com/acme/shop-api/pull/101",
+    "title": "Fix: Keep the cart total when a coupon expires mid-checkout",
+    "body": "Fixes #88\n\n- `Cart#apply_coupon` drops the total to nil when the coupon expired between page load and pay.\n- Recompute without the coupon instead.\n- Spec covers an expired coupon.",
+    "author": "claude[bot]",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "fix/101",
+    "base_ref": "main",
+    "head_sha": "abc101",
+    "mergeable_state": "clean",
+    "additions": 3,
+    "deletions": 1,
+    "changed_files": 2,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "app/models/cart.rb",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-    self.total = nil\n+    self.total = subtotal"
+      },
+      {
+        "filename": "spec/models/cart_spec.rb",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "@@\n+  it 'keeps the total' do\n+  end"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Fix: Keep the cart total when a coupon expires mid-checkout",
+        "author": "claude[bot]"
+      }
+    ],
+    "reviews": [
+      {
+        "user": "lead-ana",
+        "state": "APPROVED"
+      }
+    ],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/shop-api",
+    "number": 102,
+    "key": "shop-api#102",
+    "url": "https://github.com/acme/shop-api/pull/102",
+    "title": "Workaround: Re-link orphaned orders to their customer",
+    "body": "One-off task for the 41 orders left without a customer after the merge bug.\n\n- Dry run by default; writes only with `APPLY=1`.\n- Run once in production after review.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+    "author": "dev-sam",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "claude/relink-orders",
+    "base_ref": "main",
+    "head_sha": "abc102",
+    "mergeable_state": "clean",
+    "additions": 3,
+    "deletions": 0,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "lib/tasks/support/relink_orders.rake",
+        "status": "added",
+        "additions": 3,
+        "deletions": 0,
+        "patch": "@@\n+task relink_orders: :environment do\n+  orders.each { |o| o.update!(customer_id: map[o.id]) } if ENV['APPLY']\n+end"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Workaround: Re-link orphaned orders to their customer",
+        "author": "dev-sam"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/shop-api",
+    "number": 103,
+    "key": "shop-api#103",
+    "url": "https://github.com/acme/shop-api/pull/103",
+    "title": "Remove the legacy discount_codes table",
+    "body": "The table has been unused since the promotions service took over.",
+    "author": "copilot-swe-agent[bot]",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "fix/103",
+    "base_ref": "main",
+    "head_sha": "abc103",
+    "mergeable_state": "clean",
+    "additions": 5,
+    "deletions": 0,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "db/migrate/20261201_drop_discount_codes.rb",
+        "status": "added",
+        "additions": 5,
+        "deletions": 0,
+        "patch": "@@\n+class DropDiscountCodes < ActiveRecord::Migration[7.1]\n+  def change\n+    drop_table :discount_codes\n+  end\n+end"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Remove the legacy discount_codes table",
+        "author": "copilot-swe-agent[bot]"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/billing",
+    "number": 104,
+    "key": "billing#104",
+    "url": "https://github.com/acme/billing/pull/104",
+    "title": "Charge the card fee on split invoices too",
+    "body": "Invoices split across two payers skipped the card surcharge.\n\nNeeds a finance decision on whether the fee goes to the first payer or is split.",
+    "author": "dev-sam",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "codex/split-invoice-fee",
+    "base_ref": "main",
+    "head_sha": "abc104",
+    "mergeable_state": "clean",
+    "additions": 2,
+    "deletions": 1,
+    "changed_files": 2,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "app/services/invoice_builder.rb",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-    fee = 0 if split?\n+    fee = card_fee(amount)"
+      },
+      {
+        "filename": "spec/services/invoice_builder_spec.rb",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+  it 'adds the card fee'"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Charge the card fee on split invoices too",
+        "author": "dev-sam"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/billing",
+    "number": 105,
+    "key": "billing#105",
+    "url": "https://github.com/acme/billing/pull/105",
+    "title": "Refresh the session token before it expires",
+    "body": "The SPA logged people out at the 30-minute mark. Refresh at 80% of the lifetime.",
+    "author": "dev-sam",
+    "author_type": "User",
+    "draft": false,
+    "labels": [
+      "ai-generated"
+    ],
+    "head_ref": "fix/105",
+    "base_ref": "main",
+    "head_sha": "abc105",
+    "mergeable_state": "clean",
+    "additions": 2,
+    "deletions": 0,
+    "changed_files": 2,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "web/src/auth/session.ts",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+  scheduleRefresh(token.expiresIn * 0.8)"
+      },
+      {
+        "filename": "web/src/auth/session.test.ts",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+  it('refreshes early')"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Refresh the session token before it expires",
+        "author": "dev-sam"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/web",
+    "number": 106,
+    "key": "web#106",
+    "url": "https://github.com/acme/web/pull/106",
+    "title": "Show a readable error when delivery fails",
+    "body": "Replaces `errorundefined` with the server's message.",
+    "author": "cursor[bot]",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "fix/106",
+    "base_ref": "main",
+    "head_sha": "abc106",
+    "mergeable_state": "clean",
+    "additions": 1,
+    "deletions": 1,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "src/services/delivery.js",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-  return statusText + responseText\n+  return json?.errors || `${statusText}: ${responseText}`"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Show a readable error when delivery fails",
+        "author": "cursor[bot]"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "FAIL",
+      "failing": [
+        "test (shard 2)"
+      ],
+      "pending": [],
+      "total": 4
+    }
+  },
+  {
+    "repo": "acme/web",
+    "number": 107,
+    "key": "web#107",
+    "url": "https://github.com/acme/web/pull/107",
+    "title": "Add route test for the photo drag ghost image",
+    "body": "Test only. Five new unit tests; no app code changes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+    "author": "dev-sam",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "claude/photo-drag-test",
+    "base_ref": "main",
+    "head_sha": "abc107",
+    "mergeable_state": "clean",
+    "additions": 1,
+    "deletions": 0,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "tests/unit/routes/photos-test.js",
+        "status": "added",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+test('drag end removes the ghost', ...)"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Add route test for the photo drag ghost image",
+        "author": "dev-sam"
+      }
+    ],
+    "reviews": [
+      {
+        "user": "lead-ana",
+        "state": "APPROVED"
+      }
+    ],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/web",
+    "number": 108,
+    "key": "web#108",
+    "url": "https://github.com/acme/web/pull/108",
+    "title": "Bump the build image and Node version",
+    "body": "Draft: Node 22 → 24 in CI and the Dockerfile.",
+    "author": "devin-ai-integration[bot]",
+    "author_type": "User",
+    "draft": true,
+    "labels": [],
+    "head_ref": "fix/108",
+    "base_ref": "main",
+    "head_sha": "abc108",
+    "mergeable_state": "clean",
+    "additions": 2,
+    "deletions": 2,
+    "changed_files": 2,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": ".github/workflows/ci.yml",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-  node-version: 22\n+  node-version: 24"
+      },
+      {
+        "filename": "Dockerfile",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-FROM node:22\n+FROM node:24"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Bump the build image and Node version",
+        "author": "devin-ai-integration[bot]"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/web",
+    "number": 109,
+    "key": "web#109",
+    "url": "https://github.com/acme/web/pull/109",
+    "title": "Fix the radius search when a job has no coordinates",
+    "body": "Blocks radius search instead of searching around 0,0.",
+    "author": "dev-sam",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "fix/109",
+    "base_ref": "main",
+    "head_sha": "abc109",
+    "mergeable_state": "clean",
+    "additions": 2,
+    "deletions": 0,
+    "changed_files": 2,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "src/lib/radius.js",
+        "status": "added",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+export const hasCoordinates = g => Number.isFinite(g?.lat) && !(g.lat === 0 && g.lng === 0)"
+      },
+      {
+        "filename": "tests/unit/radius-test.js",
+        "status": "added",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+test('null coords')"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "c0ffee",
+        "message": "Fix radius search\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
+        "author": "dev"
+      }
+    ],
+    "reviews": [
+      {
+        "user": "lead-ana",
+        "state": "CHANGES_REQUESTED"
+      }
+    ],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/infra",
+    "number": 110,
+    "key": "infra#110",
+    "url": "https://github.com/acme/infra/pull/110",
+    "title": "Add the analytics service account",
+    "body": "Adds the Terraform for the analytics reader. Apply after the platform team approves the role.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+    "author": "dev-sam",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "claude/analytics-sa",
+    "base_ref": "main",
+    "head_sha": "abc110",
+    "mergeable_state": "clean",
+    "additions": 2,
+    "deletions": 0,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "terraform/analytics.tf",
+        "status": "added",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "@@\n+resource \"google_service_account\" \"analytics\" {}\n+  api_key = \"sk-live_abcdefghijklmnopqrstuvwx\""
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Add the analytics service account",
+        "author": "dev-sam"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/web",
+    "number": 111,
+    "key": "web#111",
+    "url": "https://github.com/acme/web/pull/111",
+    "title": "Rewrite the checkout page in the new design system",
+    "body": "Moves checkout to the new components.",
+    "author": "claude[bot]",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "fix/111",
+    "base_ref": "main",
+    "head_sha": "abc111",
+    "mergeable_state": "dirty",
+    "additions": 1840,
+    "deletions": 1210,
+    "changed_files": 34,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "src/pages/checkout/index.jsx",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+export default function Checkout() {}"
+      },
+      {
+        "filename": "src/pages/checkout/checkout.test.jsx",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@\n+test('renders')"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Rewrite the checkout page in the new design system",
+        "author": "claude[bot]"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/docs",
+    "number": 112,
+    "key": "docs#112",
+    "url": "https://github.com/acme/docs/pull/112",
+    "title": "Fix typos in the onboarding guide",
+    "body": "Docs only.",
+    "author": "dev-sam",
+    "author_type": "User",
+    "draft": false,
+    "labels": [
+      "copilot"
+    ],
+    "head_ref": "fix/112",
+    "base_ref": "main",
+    "head_sha": "abc112",
+    "mergeable_state": "clean",
+    "additions": 1,
+    "deletions": 1,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "docs/onboarding.md",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-recieve\n+receive"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Fix typos in the onboarding guide",
+        "author": "dev-sam"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/shop-api",
+    "number": 113,
+    "key": "shop-api#113",
+    "url": "https://github.com/acme/shop-api/pull/113",
+    "title": "Upgrade rails to 7.2.1",
+    "body": "Bumps rails.",
+    "author": "dependabot[bot]",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "fix/113",
+    "base_ref": "main",
+    "head_sha": "abc113",
+    "mergeable_state": "clean",
+    "additions": 1,
+    "deletions": 1,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "Gemfile.lock",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-rails 7.2.0\n+rails 7.2.1"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Upgrade rails to 7.2.1",
+        "author": "dependabot[bot]"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  },
+  {
+    "repo": "acme/web",
+    "number": 114,
+    "key": "web#114",
+    "url": "https://github.com/acme/web/pull/114",
+    "title": "Tidy the header layout",
+    "body": "Hand-written CSS tweak.",
+    "author": "dev-kim",
+    "author_type": "User",
+    "draft": false,
+    "labels": [],
+    "head_ref": "fix/114",
+    "base_ref": "main",
+    "head_sha": "abc114",
+    "mergeable_state": "clean",
+    "additions": 1,
+    "deletions": 1,
+    "changed_files": 1,
+    "created_at": "2026-12-01T00:00:00Z",
+    "updated_at": "2026-12-10T00:00:00Z",
+    "files": [
+      {
+        "filename": "src/styles/header.css",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "@@\n-gap: 8px\n+gap: 12px"
+      }
+    ],
+    "commits": [
+      {
+        "sha": "1",
+        "message": "Tidy the header layout",
+        "author": "dev-kim"
+      }
+    ],
+    "reviews": [],
+    "ci": {
+      "state": "PASS",
+      "failing": [],
+      "pending": [],
+      "total": 3
+    }
+  }
+]

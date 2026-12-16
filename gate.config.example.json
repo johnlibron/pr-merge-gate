@@ -1,0 +1,52 @@
+{
+  "repos": [],
+  "search": [],
+  "aiOnly": false,
+  "tracker": "claude",
+  "maxPerRepo": 50,
+  "concurrency": 8,
+  "detect": {
+    "authors": [
+      "^copilot$",
+      "^Copilot$",
+      "copilot-swe-agent",
+      "^devin-ai-integration\\[bot\\]$",
+      "^claude\\[bot\\]$",
+      "^chatgpt-codex-connector",
+      "^cursor(-agent)?\\[bot\\]$",
+      "^codegen-sh\\[bot\\]$",
+      "^sweep-ai\\[bot\\]$"
+    ],
+    "bodyMarkers": [
+      "Generated with \\[Claude Code\\]",
+      "Generated with Claude Code",
+      "Co-Authored-By: Claude",
+      "Created by Copilot",
+      "chatgpt.com/codex",
+      "app.devin.ai/sessions",
+      "Drafted by [A-Z][a-z]+ from"
+    ],
+    "commitTrailers": [
+      "Co-Authored-By:.*(Claude|Copilot|Cursor|Codex|Devin|Aider|Gemini)",
+      "^aider:"
+    ],
+    "branchPrefixes": ["claude/", "copilot/", "codex/", "cursor/", "devin/", "ai/"],
+    "labels": ["ai-generated", "ai", "copilot", "claude", "llm"]
+  },
+  "llm": {
+    "enabled": false,
+    "engine": "claude-code",
+    "concurrency": 3,
+    "model": "claude-opus-5-5",
+    "effort": "low",
+    "runs": 1,
+    "maxDiffChars": 60000
+  },
+  "thresholds": {
+    "destructive": 0.5,
+    "needsHuman": 0.5,
+    "risk": 1.0,
+    "backstop": true,
+    "requireCi": true
+  }
+}

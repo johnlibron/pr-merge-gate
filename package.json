@@ -1,0 +1,21 @@
+{
+  "name": "pr-merge-gate",
+  "version": "0.1.0",
+  "description": "Local, read-only merge gate for AI-generated pull requests: sorts each one into Blocked, Destructive, Needs human, Senior review or Safe to merge.",
+  "type": "module",
+  "bin": {
+    "pr-merge-gate": "bin/pr-merge-gate.js"
+  },
+  "scripts": {
+    "start": "node bin/pr-merge-gate.js serve",
+    "scan": "node bin/pr-merge-gate.js scan",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  },
+  "license": "MIT"
+}
