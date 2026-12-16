@@ -19,12 +19,13 @@ test("settings accept owner/name or github links, dedupe, and reject junk", () =
 });
 
 function fakeGitHub() {
-  const calls = [];
-  const pr = (n, login, ref) => ({ number: n, user: { login }, body: "", labels: [], head: { ref } });
-  const full = n => ({ number: n, html_url: `https://github.com/acme/api/pull/${n}`, title: `PR ${n}`, body: "", user: { login: n === 1 ? "Copilot" : "dev", type: "User" }, draft: false, labels: [], head: { ref: "x", sha: `sha${n}` }, base: { ref: "main" }, additions: 1, deletions: 0, changed_files: 1 });
+  const calls = [], stamps = { 1: "t1", 2: "t1", 3: "t1" };
+  const pr = (n, login, ref) => ({ number: n, user: { login }, body: "", labels: [], head: { ref }, updated_at: stamps[n] });
+  const full = n => ({ number: n, html_url: `https://github.com/acme/api/pull/${n}`, title: `PR ${n}`, body: "", user: { login: n === 1 ? "Copilot" : "dev", type: "User" }, draft: false, labels: [], head: { ref: "x", sha: `sha${n}` }, base: { ref: "main" }, additions: 1, deletions: 0, changed_files: 1, updated_at: stamps[n] });
   const commit = msg => ({ sha: "c", commit: { message: msg, author: { name: "dev" } }, author: null });
   return {
     calls,
+    stamps,
     get: async p => { calls.push(`GET ${p}`); if (/check-runs/.test(p)) return { check_runs: [] }; if (/\/status$/.test(p)) return { statuses: [] }; return full(Number(p.match(/pulls\/(\d+)/)[1])); },
     paginate: async (p, max) => {
       calls.push(`LIST ${p}`);
@@ -43,6 +44,26 @@ test("collect keeps AI PRs, checks commits only when needed, and skips the rest 
   assert.deepEqual(raw.map(p => p.number).sort(), [1, 2]);
   assert.equal(gh.calls.filter(c => /pulls\/2\/commits/.test(c)).length, 1, "commits fetched once and reused");
   assert.ok(!gh.calls.some(c => /pulls\/3(\/files|$)/.test(c)), "a human PR never gets a full fetch");
+});
+
+test("unchanged PRs reuse the last fetch and only refresh CI; changed or stale ones are fetched again", async () => {
+  const gh = fakeGitHub();
+  const cfg = { ...config, repos: ["acme/api"], search: [], aiOnly: false, maxPerRepo: 50 };
+  let clock = 1_000_000_000;
+  const cache = { prs: {} };
+  const first = await collectPullRequests(gh, cfg, () => {}, cache, () => clock);
+  assert.deepEqual([first.fetched, first.reused], [3, 0]);
+  gh.calls.length = 0;
+  gh.stamps[2] = "t2";
+  const second = await collectPullRequests(gh, cfg, () => {}, cache, () => clock);
+  assert.deepEqual([second.fetched, second.reused], [1, 2]);
+  assert.equal(second.raw.length, 3);
+  assert.ok(!gh.calls.some(c => /pulls\/(1|3)(\/files|\/commits|\/reviews|$)/.test(c)), "unchanged PRs skip the PR, files, commits and reviews");
+  assert.equal(gh.calls.filter(c => /sha1\/(check-runs|status)/.test(c)).length, 2, "but their CI is always re-read");
+  assert.ok(gh.calls.some(c => /pulls\/2\/files/.test(c)), "a PR that changed is fetched in full");
+  clock += 7 * 3_600_000;
+  const third = await collectPullRequests(gh, cfg, () => {}, cache, () => clock);
+  assert.equal(third.fetched, 3, "entries older than 6 hours are refreshed, so conflict state can't go stale");
 });
 
 test("server: local-only, same-origin JSON posts, saves settings and labels, runs one scan at a time", async () => {

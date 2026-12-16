@@ -25,7 +25,9 @@ A typical day:
 1. Run `npm start` and open the page. Your repos are already listed from last time.
 2. The **How it works** panel under it walks through a scan step by step, lists every weight the built-in rules use, shows your current cuts, and compares the scorers. Each PR row also shows how its score was built.
 
-Press **Scan now**, or set **Scan automatically** (every 15 minutes to every 8 hours) and leave `npm start` running: it rescans in the background, even with the page closed, and an open page refreshes itself when a scan finishes. The PR table shows 25 rows a page; pick 10, 50, 100 or All under it. It reads the open PRs, notes who wrote each, and sorts them into lanes. Tick **Only AI-written PRs** to skip the ones people wrote.
+Press **Scan now**, or set **Scan automatically** (every 15 minutes to every 8 hours) and leave `npm start` running: it rescans in the background, even with the page closed, and an open page refreshes itself when a scan finishes. The PR table shows 10 rows a page; pick 25, 50, 100 or All under it.
+
+Repeat scans are fast: a PR that hasn't changed since the last scan (same `updated_at`) reuses its saved files, commits and Claude scores from `data/pr-cache.json` and `data/gate.json`, and only its CI is read again. Anything older than six hours is fetched in full, so conflict state can't go stale. With 175 PRs scored by Claude, the first scan took about 7 minutes and the next one 20 seconds. It reads the open PRs, notes who wrote each, and sorts them into lanes. Tick **Only AI-written PRs** to skip the ones people wrote.
 3. Work from the bottom up. **Safe to merge** PRs go to any reviewer. **Senior review** PRs go to someone who knows that area. **Needs human** and **Destructive** PRs go to whoever owns the decision or the production run. **Blocked** PRs go back to the agent or the author.
 4. Open a row to see why it landed there: every rule that fired, the code signals with the lines that triggered them, and Claude's reasons if Claude scored it.
 5. Move the sliders if a lane is too strict or too loose for your team. The page remembers them.

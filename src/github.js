@@ -77,6 +77,14 @@ export async function fetchCommits(gh, repo, number) {
   return mapCommits(await gh.paginate(`/repos/${repo}/pulls/${number}/commits`, 250));
 }
 
+export async function fetchCi(gh, repo, sha) {
+  const [checks, status] = await Promise.all([
+    gh.get(`/repos/${repo}/commits/${sha}/check-runs?per_page=100`).then(d => d.check_runs || []),
+    gh.get(`/repos/${repo}/commits/${sha}/status`).then(d => d.statuses || []),
+  ]);
+  return ciState(checks, status);
+}
+
 export async function fetchPullRequest(gh, repo, number, knownCommits = null) {
   const pr = await gh.get(`/repos/${repo}/pulls/${number}`);
   const [files, commits, reviews, checks, status] = await Promise.all([
@@ -120,6 +128,7 @@ const preview = (repo, p) => ({
   body: p.body || "",
   labels: (p.labels || []).map(l => (typeof l === "string" ? l : l.name)),
   head_ref: p.head ? p.head.ref : "",
+  updated_at: p.updated_at || null,
 });
 
 export async function listOpenPullRequests(gh, { repos = [], search = [], maxPerRepo = 50 }) {
@@ -128,13 +137,10 @@ export async function listOpenPullRequests(gh, { repos = [], search = [], maxPer
     const k = `${repo}#${p.number}`;
     if (!seen.has(k)) { seen.add(k); refs.push(preview(repo, p)); }
   };
-  for (const repo of repos) {
-    (await gh.paginate(`/repos/${repo}/pulls?state=open&sort=updated&direction=desc`, maxPerRepo)).forEach(p => add(repo, p));
-  }
-  for (const q of search) {
-    const items = await gh.paginate(`/search/issues?q=${encodeURIComponent(q + " is:pr is:open")}&sort=updated&order=desc`, maxPerRepo);
-    items.forEach(it => add(it.repository_url.replace(`${API}/repos/`, ""), it));
-  }
+  const lists = await pool([...repos.map(r => ({ repo: r })), ...search.map(q => ({ q }))], 4, x => (x.repo
+    ? gh.paginate(`/repos/${x.repo}/pulls?state=open&sort=updated&direction=desc`, maxPerRepo).then(ps => ps.map(p => [x.repo, p]))
+    : gh.paginate(`/search/issues?q=${encodeURIComponent(x.q + " is:pr is:open")}&sort=updated&order=desc`, maxPerRepo).then(items => items.map(it => [it.repository_url.replace(`${API}/repos/`, ""), it]))));
+  lists.flat().forEach(([repo, p]) => add(repo, p));
   return refs;
 }
 

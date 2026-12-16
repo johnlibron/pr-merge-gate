@@ -368,9 +368,12 @@ function render() {
 
 function pageList(cur, total) {
   if (total <= 7) return [...Array(total).keys()];
-  const keep = new Set([0, total - 1, cur - 1, cur, cur + 1].filter(n => n >= 0 && n < total));
-  const out = [];
-  [...keep].sort((a, b) => a - b).forEach((n, i, a) => { if (i && n - a[i - 1] > 1) out.push(null); out.push(n); });
+  const start = Math.max(1, Math.min(cur - 1, total - 4)), end = Math.min(total - 2, Math.max(cur + 1, 3));
+  const out = [0];
+  if (start > 2) out.push(null); else if (start === 2) out.push(1);
+  for (let n = start; n <= end; n++) out.push(n);
+  if (end < total - 3) out.push(null); else if (end === total - 3) out.push(total - 2);
+  out.push(total - 1);
   return out;
 }
 
@@ -418,15 +421,17 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
           ${state.open === pr.key ? detail(pr, d) : ""}`).join("")}
       </tbody>
     </table></div>
-    ${shown.length ? `<div class="pager">
-      <span class="num muted">${from + 1}–${from + pageRows.length} of ${shown.length}</span>
-      <span class="pages">
-        <button type="button" class="plain" data-page="${state.page - 1}" ${state.page === 0 ? "disabled" : ""} aria-label="Previous page">‹ Prev</button>
-        ${pageList(state.page, pages).map(n => n === null ? `<span class="muted">…</span>` : `<button type="button" class="plain${n === state.page ? " on" : ""}" data-page="${n}" aria-current="${n === state.page}">${n + 1}</button>`).join("")}
-        <button type="button" class="plain" data-page="${state.page + 1}" ${state.page >= pages - 1 ? "disabled" : ""} aria-label="Next page">Next ›</button>
-      </span>
-      <label class="muted">Rows per page <select id="perpage">${[10, 25, 50, 100, 0].map(n => `<option value="${n}"${state.perPage === n ? " selected" : ""}>${n || "All"}</option>`).join("")}</select></label>
-    </div>` : ""}
+    ${shown.length ? `<nav class="pager" aria-label="Pages">
+      <span class="pinfo num">Showing <b>${from + 1}–${from + pageRows.length}</b> of <b>${shown.length}</b></span>
+      ${pages > 1 ? `<span class="pbtns">
+        <button type="button" class="pbtn" data-page="0" ${state.page === 0 ? "disabled" : ""} title="First page" aria-label="First page">«</button>
+        <button type="button" class="pbtn wide" data-page="${state.page - 1}" ${state.page === 0 ? "disabled" : ""} aria-label="Previous page">‹ Previous</button>
+        ${pageList(state.page, pages).map(n => n === null ? `<span class="pgap" aria-hidden="true">…</span>` : `<button type="button" class="pbtn num${n === state.page ? " cur" : ""}" data-page="${n}" ${n === state.page ? 'aria-current="page"' : ""} aria-label="Page ${n + 1}">${n + 1}</button>`).join("")}
+        <button type="button" class="pbtn wide" data-page="${state.page + 1}" ${state.page >= pages - 1 ? "disabled" : ""} aria-label="Next page">Next ›</button>
+        <button type="button" class="pbtn" data-page="${pages - 1}" ${state.page >= pages - 1 ? "disabled" : ""} title="Last page" aria-label="Last page">»</button>
+      </span>` : ""}
+      <label class="psize">Rows per page <select id="perpage">${[10, 25, 50, 100, 0].map(n => `<option value="${n}"${state.perPage === n ? " selected" : ""}>${n || "All"}</option>`).join("")}</select></label>
+    </nav>` : ""}
   </section>
 
   ${howPanel()}
@@ -481,19 +486,21 @@ function qualityPanel(scoped) {
   const name = scorerName();
   const verdict = (a, n) => (a == null ? "" : n < 10 ? "Too few PRs to trust yet." : a >= 0.75 ? "Useful signal." : a >= 0.65 ? "Weak signal: keep a person in the loop." : "Near chance: don't rely on it alone.");
   const quality = [
-    { k: "destructive", label: "one-off tasks that write records, read from the diff", ...auc(prs, p => p.scores.destructive.p, p => p.signals.includes("one_off_task") && p.signals.includes("prod_write")) },
-    { k: "needs_human", label: "PRs you marked as waiting on a decision", ...auc(withHold, p => p.scores.needs_human.p, p => !!LABELS[p.url].hold) },
-    { k: "risk", label: "PRs you labelled medium or high risk", ...auc(withRisk, p => p.scores.risk.score, p => LABELS[p.url].risk !== "low") },
+    { k: "destructive", label: "one-off tasks that write records, read from the diff", empty: "No PRs in view.", noYes: "None of these PRs is a one-off script that writes records, so there is nothing for the score to pick out. It is measured once a scan finds one.", noNo: "Every PR here is a one-off script that writes records, so there is nothing to compare it with.", ...auc(prs, p => p.scores.destructive.p, p => p.signals.includes("one_off_task") && p.signals.includes("prod_write")) },
+    { k: "needs_human", label: "PRs you marked as waiting on a decision", empty: "Open a few PRs and tick or untick <b>Waiting on a decision or manual step</b> under <b>Your call</b>.", noYes: "None of the PRs you labelled is marked as waiting. Tick <b>Waiting on a decision</b> on one that is.", noNo: "Every PR you labelled is marked as waiting. Label one that isn't.", ...auc(withHold, p => p.scores.needs_human.p, p => !!LABELS[p.url].hold) },
+    { k: "risk", label: "PRs you labelled medium or high risk", empty: "Open a few PRs and pick their risk under <b>Your call</b>.", noYes: "All the PRs you labelled are low risk. Label one medium or high.", noNo: "None of the PRs you labelled is low risk. Label a low-risk one too.", ...auc(withRisk, p => p.scores.risk.score, p => LABELS[p.url].risk !== "low") },
   ];
   const mine = matrix(withRisk, p => LABELS[p.url].risk, p => levelOf(p.scores.risk.score));
   const both = prs.filter(p => p.llm);
   const vsRules = matrix(both, p => levelOf(p.heuristic.risk.score), p => levelOf(p.llm.risk.score));
   return `<div class="panel">
-    <h2>How well each guardrail separates</h2>
+    <h2>Can you trust the scores?</h2>
     <dl class="kv num">
-      ${quality.map(q => `<dt class="mono">${q.k}</dt><dd><b>${q.auc == null ? "n/a" : q.auc.toFixed(2)}</b> AUC against ${esc(q.label)} (${q.pos} of ${q.n}). ${q.auc == null ? (q.n ? "Needs at least one PR on each side." : "Label some PRs to measure this.") : verdict(q.auc, q.n)}</dd>`).join("")}
+      ${quality.map(q => `<dt class="mono">${q.k}</dt><dd>${q.auc == null
+        ? `<b>Not measured yet.</b> ${q.n === 0 ? q.empty : q.pos === 0 ? q.noYes : q.noNo}`
+        : `<b>${q.auc.toFixed(2)}</b> AUC against ${esc(q.label)} (${q.pos} of ${q.n}). ${verdict(q.auc, q.n)}`}</dd>`).join("")}
     </dl>
-    <p class="hint">AUC is the chance that a PR with the label scores higher than one without; 0.5 is a coin flip. The labels are your calls and a diff-based proxy, not ground truth.</p>
+    <p class="hint">Each line needs PRs on both sides, some yes and some no, to measure anything. AUC is the chance that a PR with the label scores higher than one without: 1.0 is perfect, 0.5 is a coin flip. The labels are your calls and a diff-based proxy, not ground truth.</p>
     <h2 class="gap">${name === "Claude" ? "Claude" : "Built-in rules"} risk vs your risk</h2>
     ${mine.total ? `${matrixTable(mine, "you", name === "Claude" ? "Claude" : "rules")}
       <p class="hint num">${name === "Claude" ? "Claude" : "The built-in rules"} agree${name === "Claude" ? "s" : ""} with your label on ${mine.agree} of ${mine.total} labelled PRs in the current filter (${Math.round((100 * mine.agree) / mine.total)}%).</p>`

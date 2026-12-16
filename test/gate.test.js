@@ -152,3 +152,11 @@ test("collection calls in Ruby and Python are not record writes", () => {
   assert.ok(sig("app/fix.py", "+Job.objects.filter(a=1).update(b=2)").includes("prod_write"));
   assert.ok(sig("app/fix.py", "+job.delete()").includes("prod_write"));
 });
+
+test("a saved Claude score is reused instead of calling Claude again", async () => {
+  let calls = 0;
+  const saved = { destructive: { p: 0.1, why: "saved" }, needs_human: { p: 0.1, why: "saved" }, risk: { score: 0.2, level: "low", why: "saved" } };
+  const [pr] = await scorePullRequests([fixtures[0]], config, { llmScorer: async () => { calls++; throw new Error("should not be called"); }, reuseLlm: () => saved });
+  assert.equal(calls, 0);
+  assert.equal(pr.scores.destructive.why, "saved");
+});

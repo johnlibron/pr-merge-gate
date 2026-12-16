@@ -5,14 +5,16 @@ import { reviewState } from "./gate.js";
 import { QUESTIONS, cleanBody } from "./questions.js";
 import { pool } from "./github.js";
 
-export async function scorePullRequests(raw, config, { llmScorer = null, log = () => {} } = {}) {
+export async function scorePullRequests(raw, config, { llmScorer = null, reuseLlm = () => null, log = () => {} } = {}) {
   const todo = raw.filter(pr => !config.aiOnly || detectAi(pr, config.detect).isAi);
   const prs = await pool(todo, llmScorer ? config.llm.concurrency || 3 : 1, async pr => {
     const ai = detectAi(pr, config.detect);
     const sig = computeSignals(pr);
     const heuristic = heuristicScore(pr, sig);
     let llm = null, llmError = null;
-    if (llmScorer) {
+    const kept = llmScorer && reuseLlm(pr);
+    if (kept) llm = kept;
+    else if (llmScorer) {
       const started = Date.now();
       try {
         llm = await llmScorer(pr, sig);

@@ -3,7 +3,7 @@
   "search": [],
   "aiOnly": false,
   "maxPerRepo": 50,
-  "concurrency": 4,
+  "concurrency": 8,
   "detect": {
     "authors": [
       "^copilot$",
