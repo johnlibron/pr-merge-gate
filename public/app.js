@@ -256,7 +256,7 @@ function detail(pr, d) {
   return `<tr class="detail"><td colspan="9"><div class="dgrid">
     <div>
       ${tk ? `<h3>Tracker <span class="muted">(${tk.source === "claude" ? "Claude's read of the PR" : "built-in rules" + (tk.fallback ? ", Claude unavailable" : "")})</span></h3>
-      <dl class="kv"><dt>Next step</dt><dd><span class="mpill m-${esc(tk.merge)}">${esc(tk.merge)}</span> ${esc((DATA.merge_info || {})[tk.merge] || "")}</dd>
+      <dl class="kv"><dt>Next step</dt><dd><span class="pill m-${esc(tk.merge)}">${esc(tk.merge)}</span> ${esc((DATA.merge_info || {})[tk.merge] || "")}</dd>
         <dt>Risk</dt><dd>${esc(tk.risk)}</dd><dt>Impact</dt><dd>${esc(tk.impact)}</dd>
         <dt>What it does</dt><dd>${esc(tk.desc)}</dd>${tk.note ? `<dt>Note</dt><dd>${esc(tk.note)}</dd>` : ""}</dl>` : ""}
       <h3>Why this lane</h3>
@@ -418,7 +418,7 @@ function body(t, counts, shown, scoped, repos, authors, sources, arrow, opt) {
             <td class="mono cirev"><span>${esc(pr.ci.state)}</span><span>${esc(pr.review.state.replace("_", " ").toLowerCase())}</span></td>
             <td><div class="tags">${pr.signals.map(s => `<span class="tag" title="${esc((DATA.signal_info || {})[s] || "")}">${esc(s)}</span>`).join("")}</div></td>
             <td><div class="tags">${pr.ai.evidence.length ? [...new Set(pr.ai.evidence.map(e => e.source))].map(s => `<span class="tag ai">AI · ${esc(s)}</span>`).join("") : `<span class="tag">person</span>`}</div></td>
-            <td>${pr.tracker ? `<div class="trk" title="${esc(pr.tracker.desc)}"><span class="mpill m-${esc(pr.tracker.merge)}">${esc(pr.tracker.merge)}</span><span class="mono muted">risk ${esc(pr.tracker.risk)} · impact ${esc(pr.tracker.impact)}${pr.tracker.source === "rules" ? " · rules" : ""}</span></div>` : `<span class="muted">–</span>`}</td>
+            <td>${pr.tracker ? `<div class="trk" title="${esc(pr.tracker.desc)}"><span class="pill m-${esc(pr.tracker.merge)}">${esc(pr.tracker.merge)}</span><span class="tmeta">risk <b>${esc(pr.tracker.risk)}</b><br>impact <b>${esc(pr.tracker.impact)}</b>${pr.tracker.source === "rules" ? "<br>by rules" : ""}</span></div>` : `<span class="muted">–</span>`}</td>
           </tr>
           ${state.open === pr.key ? detail(pr, d) : ""}`).join("")}
       </tbody>

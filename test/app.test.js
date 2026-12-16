@@ -150,3 +150,21 @@ test("automatic scans run on the chosen interval and never overlap", async () =>
     finish();
   } finally { server.close(); }
 });
+
+test("tracker choice: Claude by default, never with --tracker rules, and bad values are refused", async () => {
+  const { claudeTracker } = await import("../src/run-scan.js");
+  const { loadConfig, EXAMPLE_CONFIG } = await import("../src/config.js");
+  const { execFileSync } = await import("node:child_process");
+  const base = loadConfig(EXAMPLE_CONFIG);
+  assert.equal(base.tracker, "claude");
+  assert.equal(claudeTracker(base), true);
+  assert.equal(claudeTracker({ ...base, tracker: "rules" }), false);
+  assert.equal(claudeTracker(base, "fixtures.json"), false);
+  const bin = new URL("../bin/pr-merge-gate.js", import.meta.url).pathname;
+  const fixtures = new URL("./fixtures/prs.json", import.meta.url).pathname;
+  const out = join(mkdtempSync(join(tmpdir(), "pmg-")), "gate.json");
+  assert.throws(() => execFileSync("node", [bin, "scan", "--fixtures", fixtures, "--tracker", "maybe", "--out", out], { stdio: "pipe" }), /--tracker must be claude or rules/);
+  execFileSync("node", [bin, "scan", "--fixtures", fixtures, "--tracker", "rules", "--out", out], { stdio: "pipe" });
+  const report = JSON.parse(readFileSync(out, "utf8"));
+  assert.ok(report.prs.length && report.prs.every(p => p.tracker.source === "rules"));
+});

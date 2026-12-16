@@ -8,6 +8,8 @@ import { createClaudeTracker, trackPullRequests, MERGE } from "./tracker.js";
 
 const readJson = (file, fallback) => { try { return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : fallback; } catch { return fallback; } };
 
+export const claudeTracker = (config, fixtures = null) => config.tracker !== "rules" && !fixtures;
+
 export const scorerId = llm => (llm.enabled ? `${llm.engine}:${llm.model}:${llm.effort}:${llm.runs}` : "heuristic");
 
 export async function runScan(config, { out, fixtures = null, label = null, progress = () => {}, log = () => {} }) {
@@ -38,7 +40,7 @@ export async function runScan(config, { out, fixtures = null, label = null, prog
   });
   const earlierTracker = new Map(previous ? previous.prs.filter(p => p.tracker && p.tracker.source === "claude").map(p => [p.url, p]) : []);
   const tracked = await trackPullRequests(prs, raw, {
-    claude: config.tracker === "rules" || fixtures ? null : createClaudeTracker({ ...config.llm, effort: "low" }),
+    claude: claudeTracker(config, fixtures) ? createClaudeTracker({ ...config.llm, effort: "low" }) : null,
     reuse: row => { const e = earlierTracker.get(row.url); return e && e.updated_at === row.updated_at ? e.tracker : null; },
     concurrency: config.llm.concurrency || 3,
     log,

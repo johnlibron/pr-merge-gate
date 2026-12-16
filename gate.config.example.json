@@ -2,6 +2,7 @@
   "repos": [],
   "search": [],
   "aiOnly": false,
+  "tracker": "claude",
   "maxPerRepo": 50,
   "concurrency": 8,
   "detect": {

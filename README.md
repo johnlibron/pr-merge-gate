@@ -68,7 +68,10 @@ node bin/pr-merge-gate.js scan --sample
 | `--max 50` | open PRs to look at per repo or search, most recently updated first |
 | `--ai-only` | score only PRs that look AI-written (the default is every open PR) |
 | `--llm` | also score each PR with Claude (see below) |
+| `--tracker rules` | fill the Tracker with the built-in rules instead of Claude (see [The tracker](#the-tracker)) |
 | `--out file` | where to write the scan (default `data/gate.json`) |
+
+**The Tracker uses Claude by default**, here too: with Claude Code installed, each new or changed PR uses some of your Claude plan. Pass `--tracker rules` (or set `"tracker": "rules"` in `gate.config.json`) for a scan that never calls Claude.
 
 Defaults for detection patterns, thresholds and Claude settings live in `gate.config.example.json`. To change them, copy it to `gate.config.json`, which git ignores.
 
@@ -183,7 +186,7 @@ This started as a merge-gate prototype for one team's PR tracker. It had the fiv
 Design choices worth keeping:
 
 - **Read-only by construction**, not by promise: there is no code path that writes to GitHub.
-- **Works without AI.** The built-in rules are the default, and Claude only adds to them.
+- **Works without AI.** The scores default to the built-in rules. The Tracker defaults to Claude, through your Claude Code sign-in, and falls back to the rules when Claude Code isn't there; pick **Tracker: Built-in rules only** (or `--tracker rules`) and a scan never calls Claude.
 - **Every verdict explains itself.** Each lane comes with the rules that put it there.
 - **No framework or build.** Node 20+, plain ES modules, one dependency (`@anthropic-ai/sdk`, used only by the API scorer).
 
